@@ -1,0 +1,55 @@
+import { engine } from './engine/core.js';
+
+const wasm = async () => {
+	// compiled from its bytes, because not every server gives .wasm files their type
+	const response = await fetch( new URL( './engine/dist/hemog.wasm', import.meta.url ) );
+	return WebAssembly.compile( await response.arrayBuffer() );
+};
+const wall = engine( wasm );
+const DRAWABLE = [ 'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml' ];
+
+/** What a file is, from its first bytes: servers and proxies don't always say. */
+function typeOf( bytes ) {
+	const head = String.fromCharCode( ...bytes.subarray( 0, 12 ) );
+	if ( head.startsWith( '\xff\xd8' ) ) return 'image/jpeg';
+	if ( head.startsWith( '\x89PNG' ) ) return 'image/png';
+	if ( head.startsWith( 'GIF8' ) ) return 'image/gif';
+	if ( head.startsWith( 'RIFF' ) && head.endsWith( 'WEBP' ) ) return 'image/webp';
+	if ( head.trimStart().startsWith( '<' ) ) return 'image/svg+xml'; // a logo
+	return '';
+}
+
+async function load( photo, nonce ) {
+	if ( ! photo ) return null;
+	const sources = [ [ photo.url ], [ photo.proxy, { headers: { 'X-WP-Nonce': nonce } } ] ];
+	for ( const [ url, options ] of sources ) {
+		try {
+			const response = await fetch( url, options );
+			if ( ! response.ok ) continue;
+			const bytes = new Uint8Array( await response.arrayBuffer() );
+			if ( DRAWABLE.includes( typeOf( bytes ) ) ) return bytes;
+			// AVIF and whatever else the browser can read
+			const bitmap = await createImageBitmap( new Blob( [ bytes ] ) );
+			const canvas = new OffscreenCanvas( bitmap.width, bitmap.height );
+			canvas.getContext( '2d' ).drawImage( bitmap, 0, 0 );
+			return new Uint8Array( await ( await canvas.convertToBlob( { type: 'image/png' } ) ).arrayBuffer() );
+		} catch {
+			// a CDN that refuses other sites, or a file nobody can read: try the next source
+		}
+	}
+	return null;
+}
+
+self.onmessage = async ( { data: { card, nonce } } ) => {
+	try {
+		const [ logo, ...photos ] = await Promise.all(
+			[ card.logo, ...card.items.map( ( { photo } ) => photo ) ].map( ( photo ) => load( photo, nonce ) )
+		);
+		const items = card.items.map( ( { title }, i ) => ( { title, photo: photos[ i ] } ) );
+		const { jpeg } = await wall( card.title, items, { brand: { ...card.brand, logo } } );
+		self.postMessage( new Blob( [ jpeg ], { type: 'image/jpeg' } ) );
+	} catch ( error ) {
+		console.warn( 'hemog:', card.title, error );
+		self.postMessage( new Blob( [] ) );
+	}
+};

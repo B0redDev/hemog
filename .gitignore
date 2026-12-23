@@ -10,3 +10,5 @@ node_modules/
 /js/LICENSE
 .astro/
 .wrangler/
+/php/bin/
+/wordpress/assets/engine/
