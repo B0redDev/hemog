@@ -489,12 +489,12 @@ hemog's times include starting its process. Takumi lays out far more HTML and CS
 
 ## Development
 
-Building needs Blood 0.0.19 and Clang.
+Building needs Blood 0.0.20 and Clang.
 
 ```sh
 uv sync                              # compiles the engine
 uv run pytest
-cd engine && BLOOD_CPU=generic blood test   # generic works around a linker bug in Blood's development builds
+cd engine && blood test
 ```
 
 ```sh
