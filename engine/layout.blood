@@ -52,11 +52,9 @@ priv fn wanted(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
     let s = styles[i]
     if node.tag.is_empty() {
         let faces = fonts.of(s)
-        let longest: f64 = 0.0
         // a text that can shrink does it before its words push the others away
         let size = if s.min_font_size > 0.0 { std.f64.min(s.min_font_size, s.font_size) } else { s.font_size }
-        for word in node.text.split(" ") { longest = std.f64.max(longest, faces.width(word, size)) }
-        return (longest, faces.width(node.text, s.font_size))
+        return (longest_word(node.text, faces, size), faces.width(node.text, s.font_size))
     }
     if s.width is .Px(w) { return (w, w) }
     if node.tag == "img" {

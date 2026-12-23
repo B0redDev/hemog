@@ -57,6 +57,29 @@ pub fn wrap(value: str, faces: view Faces, size: f64, max: f64) -> Vec<str> {
     lines
 }
 
+/// Whether a line may break before or after a letter: Chinese, Japanese, Korean and Thai put no spaces between words, or
+/// break anywhere.
+priv fn breaks(c: u32) -> bool {
+    (c >= 0x0e00 && c < 0x0f00) || (c >= 0x1100 && c < 0x1200) || (c >= 0x2e80 && c < 0xa4d0) || (c >= 0xac00 && c < 0xd7b0)
+        || (c >= 0xf900 && c < 0xfb00) || (c >= 0xff00 && c < 0xfff0) || (c >= 0x20000 && c < 0x40000)
+}
+
+/// The width of the longest piece of a text that shouldn't be broken.
+pub fn longest_word(value: str, faces: view Faces, size: f64) -> f64 {
+    let (longest, used): (f64, f64) = (0.0, 0.0)
+    for c in value.chars() {
+        if c == ' ' || c == '\n' {
+            used = 0.0
+            continue
+        }
+        let w = faces.advance(c, size)
+        used = if breaks(c) { w } else { used + w }
+        longest = std.f64.max(longest, used)
+        if breaks(c) { used = 0.0 }
+    }
+    longest
+}
+
 pub struct Fitted { pub lines: Vec<str>, pub size: i64 }
 
 /// Shrinks `value` from `size` to `minimum` until it fits in `max_lines`, then cuts it with an ellipsis.
@@ -86,8 +109,7 @@ priv fn cut(mut lines: Vec<str>, faces: view Faces, px: f64, max: f64, most: u64
 /// Shrinks `value` from `size` to `minimum` until it fits in `most` lines and in the height `room`, without breaking a
 /// word, and then cuts it. A line is `leading` times its size tall. 0 lines, or no room, is no limit.
 pub fn fit_box(value: str, faces: view Faces, max: f64, size: i64, minimum: i64, most: u64, room: f64, leading: f64) -> Fitted {
-    let longest: f64 = 0.0
-    for word in value.split(" ") { longest = std.f64.max(longest, faces.width(word, 1000.0) / 1000.0) }
+    let longest = longest_word(value, faces, 1000.0) / 1000.0
     let current = size
     let lines = wrap(value, faces, size.to_f64(), max)
     loop {
