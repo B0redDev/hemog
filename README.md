@@ -2,7 +2,7 @@
 
 **Social cards filled with your photos, instead of a title on a gradient.** Short for *hem-OG-lobin*: it carries Open Graph images to every organ of your site.
 
-![A black card titled “The best trips of the year” in large condensed letters, beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
+![A black card titled “The best trips of the year” in large condensed letters, beside a tilted wall of travel photos printed in dots, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
 
 Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors. Or design your own.
 
@@ -14,7 +14,7 @@ Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, f
 
 | Wide photos, for videos | No titles, for one post |
 |---|---|
-| ![A red card titled “New videos every Friday” beside a wall of 16:9 photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/landscape.jpg) | ![A black card titled “How to pack for two weeks in one small bag” in red letters, beside a wall of photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/post.jpg) |
+| ![A red card titled “New videos every Friday”, beside a wall of 16:9 photos printed in black dots](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/landscape.jpg) | ![A black card titled “How to pack for two weeks in one small bag”, beside a wall of photos printed in red dots](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/post.jpg) |
 
 > **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process or WebAssembly instance, so a photo that crashes the engine costs you one card, not your server.
 
@@ -46,9 +46,13 @@ Click anything on the card to change it. Below it, the same design with a very l
 
 | `cover.html` | `article.html` |
 |---|---|
-| ![The title in large letters over a photo of a balloon above palm trees, with the logo and the site's name](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/cover.jpg) | ![The title, author and date on a light background, with a photo on the right](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/article.jpg) |
+| ![A photo of a classic car printed in dots, with a red tag, the title, the logo and the site's name under it](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/cover.jpg) | ![The title, author and date on a light background, with a photo printed in red dots on the right](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/article.jpg) |
 
-The cards at the top of this page are `wall.html` with a larger title, the [Anton](https://fonts.google.com/specimen/Anton) font and three colors.
+| `poster.html` | `words.html` |
+|---|---|
+| ![A red poster with a photo of a concert printed in black dots, the title in capitals under it](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/poster.jpg) | ![Red dots falling from the top of a black card, with a tag and a very large title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/words.jpg) |
+
+The cards at the top of this page are `wall.html` with a larger title, the [Anton](https://fonts.google.com/specimen/Anton) font and three colors. The dots are `--dither`, one line of CSS: remove it and the photos are as you took them. [DESIGN.md](https://github.com/B0redDev/hemog/blob/main/DESIGN.md) says how hemog looks and why, for people and for coding agents.
 
 A template is HTML and CSS, with names in double braces where your content goes:
 
@@ -96,6 +100,7 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 - **Elements:** `div`, `section`, `article`, `header`, `footer`, `main`, `p`, `h1` to `h6`, `img`, and `<hemog-wall>`, the tilted wall of the items' photos (`shape="landscape"` for videos). None has margins, and only headings are bold. Text can't mix styles inside a line: there is no `span`.
 - **Layout:** `display` (`block`, `flex`), `flex-direction`, `justify-content`, `align-items`, `gap`, `flex` (a number), `width`, `height`, `padding`, `margin`, `position` (`relative`, `absolute`), `top`, `right`, `bottom`, `left`, `inset`, `overflow`.
 - **Looks:** `background` (a color or a `linear-gradient`), `border-radius`, `color`.
+- **Dots:** `--dither: 4px` prints an `img`, a gradient or the wall in square dots of that size. The ink of a photo is its `color`: `color: var(--accent); --dither: 4px` is a photo in your accent color. Leave it out for the photo as it is.
 - **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, long text shrinks down to that size before it is cut.
 - **Selectors:** tags, `.classes`, `#ids`, combined, nested with a space or `>`, in lists.
 - **Units:** `px`, and `%` for `width`, `height` and `border-radius`.

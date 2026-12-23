@@ -1,6 +1,6 @@
 <h1><img src="https://raw.githubusercontent.com/B0redDev/hemog/main/wordpress/.wordpress-org/banner-1544x500.png" alt="hemog: share images full of your photos"></h1>
 
-![A black card titled “The best trips of the year” in large condensed letters, beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
+![A black card titled “The best trips of the year” in large condensed letters, beside a tilted wall of travel photos printed in dots, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
 
 Photo-rich Open Graph images, fast: a title and some photos in, a 1200×630 JPEG with a tilted wall of them out. The engine is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with no dependencies.
 
