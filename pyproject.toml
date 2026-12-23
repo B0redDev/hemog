@@ -11,6 +11,16 @@ license = "MIT"
 license-files = ["LICENSE", "python/hemog/fonts/OFL.txt"]
 requires-python = ">=3.10"
 keywords = ["open graph", "og:image", "social cards", "django"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Django",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Graphics",
+]
+
+[project.urls]
+Repository = "https://github.com/B0redDev/hemog"
 
 [dependency-groups]
 dev = ["django>=5.2", "pillow", "pytest"]

@@ -55,7 +55,7 @@ export const GET = card(() => ({
 }));
 ```
 
-Then `<meta property="og:image" content={new URL("/og.jpg", Astro.site)} />`. A `photo` is an imported image, a URL or the encoded bytes. It works in static builds and on demand; for a card per page, add `getStaticPaths` to a `[slug].jpg.ts` and read `params` in the function. There is a whole site in [`examples/astro`](examples/astro).
+Then `<meta property="og:image" content={new URL("/og.jpg", Astro.site)} />`. A `photo` is an imported image, a URL or the encoded bytes. It works in static builds and on demand; for a card per page, add `getStaticPaths` to a `[slug].jpg.ts` and read `params` in the function. There is a whole site in [`examples/astro`](https://github.com/B0redDev/hemog/tree/main/examples/astro).
 
 On Cloudflare, prefer static builds. Drawing on demand takes more CPU time than the free plan allows, and a Worker's 128 MB of memory is tight for photos much larger than 1920×1080.
 
@@ -109,4 +109,4 @@ cd js && npm run build && npm test   # also needs uv, which brings the WebAssemb
 
 `engine/` is the Blood program: it turns a frame of length-prefixed parts (`engine/card.blood`) into a JPEG, in parallel from `main.blood` and on one thread from `wasm.blood`. `python/` and `js/` are thin wrappers around it.
 
-MIT. The bundled Geist font is under the [SIL Open Font License](python/hemog/fonts/OFL.txt).
+MIT. The bundled Geist font is under the [SIL Open Font License](https://github.com/B0redDev/hemog/blob/main/python/hemog/fonts/OFL.txt).
