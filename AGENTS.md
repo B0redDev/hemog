@@ -8,4 +8,4 @@ For using hemog in a site, see [README.md](README.md). This is for changing hemo
 - **A new CSS property** goes in `engine/css.blood`, in the guide in `js/preview/index.html`, in `js/editor/model.ts` and in the README. A test compares them.
 - **Nothing goes wrong in silence.** Unusable input is an error that names it, and what a card can't show is in its `warnings`. Design mistakes are only for `render(…, review)` in `js/core.js`, not for sites.
 - **How it looks and speaks:** `DESIGN.md`. Interface, docs and names are in English.
-- **The version** is in `js/package.json` and its lock, `js/emdash.js`, `pyproject.toml`, `uv.lock`, `wordpress/hemog.php` (twice), `wordpress/readme.txt` and `php/hemog-install`, with the hash of the engine. Releases go out from `.github/workflows/publish.yml`.
+- **The version** is in `js/package.json` and its lock, `js/emdash.js`, `pyproject.toml`, `uv.lock`, `wordpress/hemog.php` (twice), `wordpress/readme.txt` and `php/hemog-install`, with the hash of the engine. Releases go out from `.github/workflows/publish.yml`, with every file attached by hand first: the ones for ARM and macOS come from `engines.yml`.

@@ -42,9 +42,10 @@ Ask it for a card made with hemog that looks like your site. There is nothing to
 | [Django](#django) | `pip install hemog` | A setting, a URL and a template tag |
 | [Python](#python) | `pip install hemog` | A function call |
 | [JavaScript](#javascript) | `npm install hemog` | A function call |
+| [Next.js, Nuxt, SvelteKit](#nextjs-nuxt-and-sveltekit) | `npm install hemog` | One route |
 | [PHP](#php) | `composer require b0reddev/hemog`<br>`vendor/bin/hemog-install` | A function call |
 
-Python (3.10+) and PHP (8.1+) run the native engine, which needs [Linux x86-64](#limits). The npm package runs WebAssembly in Node 20+ and Cloudflare Workers, and the WordPress plugin runs it in your browser.
+Python (3.10+) and PHP (8.1+) run the native engine, for [Linux and macOS](#limits). The npm package runs WebAssembly in Node 20+ and Cloudflare Workers, and the WordPress plugin runs it in your browser.
 
 ## Templates
 
@@ -254,6 +255,98 @@ await writeFile("card.jpg", card.jpeg);
 
 The package has no dependencies and includes its types.
 
+## Next.js, Nuxt and SvelteKit
+
+A route draws the card of each post while the site is built. All three take a design made in the editor, `card.html` with its `card.json`, in the project's folder, and `posts` is your own list. Tried with Next.js 16.5, Nuxt 4.2 and SvelteKit 3.7.
+
+**Next.js** finds the file by its name and writes the tags by itself. Set `metadataBase` in your layout.
+
+```js
+// app/blog/[slug]/opengraph-image.js
+import { readFile } from "node:fs/promises";
+import { render } from "hemog";
+import { load } from "hemog/node";
+import { posts } from "../../posts";
+
+export const size = { width: 1200, height: 630 };
+export const contentType = "image/jpeg";
+export const generateStaticParams = () => posts.map(({ slug }) => ({ slug }));
+
+export default async function Image({ params }) {
+  const { slug } = await params;
+  const post = posts.find((post) => post.slug === slug);
+  const { template, brand } = load("card.html");
+  const { jpeg } = await render(template, {
+    brand,
+    title: post.title,
+    items: [{ photo: await readFile(`public${post.cover}`) }],
+    data: { author: post.author },
+  });
+  return new Response(jpeg, { headers: { "Content-Type": contentType } });
+}
+```
+
+**Nuxt** needs to be told which cards to draw. The page has `useSeoMeta({ ogImage: "https://example.com/og/my-post.jpg" })`.
+
+```ts
+// nuxt.config.ts
+import { posts } from "./shared/posts";
+
+export default defineNuxtConfig({
+  nitro: { prerender: { routes: posts.map(({ slug }) => `/og/${slug}.jpg`) } },
+});
+```
+
+```ts
+// server/routes/og/[slug].ts
+import { readFile } from "node:fs/promises";
+import { render } from "hemog";
+import { load } from "hemog/node";
+import { posts } from "../../../shared/posts";
+
+export default defineEventHandler(async (event) => {
+  const slug = getRouterParam(event, "slug")?.replace(".jpg", "");
+  const post = posts.find((post) => post.slug === slug);
+  if (!post) throw createError({ statusCode: 404 });
+  const { template, brand } = load("card.html");
+  const { jpeg } = await render(template, {
+    brand,
+    title: post.title,
+    items: [{ photo: await readFile(`public${post.cover}`) }],
+    data: { author: post.author },
+  });
+  setHeader(event, "Content-Type", "image/jpeg");
+  return jpeg;
+});
+```
+
+**SvelteKit** has the tag in the page's `<svelte:head>`: `<meta property="og:image" content="https://example.com/og/{slug}.jpg" />`.
+
+```js
+// src/routes/og/[slug].jpg/+server.js
+import { readFile } from "node:fs/promises";
+import { render } from "hemog";
+import { load } from "hemog/node";
+import { posts } from "../../../lib/posts.js";
+
+export const prerender = true;
+export const entries = () => posts.map(({ slug }) => ({ slug }));
+
+export async function GET({ params }) {
+  const post = posts.find(({ slug }) => slug === params.slug);
+  const { template, brand } = load("card.html");
+  const { jpeg } = await render(template, {
+    brand,
+    title: post.title,
+    items: [{ photo: await readFile(`static${post.cover}`) }],
+    data: { author: post.author },
+  });
+  return new Response(jpeg, { headers: { "Content-Type": "image/jpeg" } });
+}
+```
+
+To draw on demand instead, the deployed server needs those files too: `card.html`, `card.json`, the fonts and the photos.
+
 ## PHP
 
 ```php
@@ -339,7 +432,7 @@ hemog's times include starting its process. Takumi lays out far more HTML and CS
 - Photos over 32 megapixels are left out.
 - Fonts need TrueType outlines, not PostScript ones (`.otf`). Of a variable font only the weight changes. No ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped, with a warning.
 - SVG logos can't use `<text>`, masks, clip paths or radial gradients.
-- The native engine needs Linux x86-64 with AVX2 and glibc 2.34 or later, so not Alpine. On macOS and Windows, use the npm package.
+- The native engine, for Python and PHP, runs on Linux with glibc 2.34 or later, so not Alpine, on x86-64 with AVX2 or on ARM, and on macOS 14 or later with Apple Silicon. On Windows, use the npm package.
 
 ## Development
 
