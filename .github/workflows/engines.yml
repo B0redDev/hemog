@@ -18,8 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the oldest of each, so that the engine runs on newer ones too
-        os: [ubuntu-22.04-arm, macos-14]
+        os: [ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
