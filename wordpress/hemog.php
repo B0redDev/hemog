@@ -3,7 +3,7 @@
  * Plugin Name:       hemog – Social Cards
  * Plugin URI:        https://github.com/B0redDev/hemog
  * Description:       Gives every page without a social image a card filled with your latest photos. Drawn in your browser: no external service.
- * Version:           0.5.1
+ * Version:           0.6.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Matteo Serafini
@@ -19,7 +19,7 @@ namespace Hemog;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION    = '0.5.1';
+const VERSION    = '0.6.0';
 const DRAWING    = 1; // what a card looks like: raise it when the same card would come out different
 const FILE       = '_hemog_card'; // the file of a post's card, with its key as a version; empty when it could not be drawn
 const KEY        = '_hemog_key'; // what that card shows; a post without it is waiting for a new one

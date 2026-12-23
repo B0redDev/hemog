@@ -4,7 +4,7 @@ Tags: open graph, og image, social media, featured image, seo
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.5.1
+Stable tag: 0.6.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -44,6 +44,14 @@ They are drawn from the latest, 20 at a time, while an administrator or an edito
 Open the admin with an administrator or editor account and wait a few seconds. If you use a page cache, empty it once after installing the plugin.
 
 == Changelog ==
+
+= 0.6.0 =
+* A post shows the site's card until its own is drawn, so a page shared right away has an image.
+* Authors draw the cards of their own posts. Before, those waited for an editor or an administrator.
+* Import a design made with `npx hemog preview card.html`, with its colors and font. There is a text color too.
+* Files keep their names when a card changes, so pages in a cache never point to a missing image. Every card is drawn again once.
+* A card drawn while a photo was missing is drawn again later.
+* The photos come from every public post type, not only from posts.
 
 = 0.5.1 =
 * Nothing new in the plugin: this version is about the template editor on npm.
