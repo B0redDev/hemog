@@ -6,7 +6,7 @@
  * and for macOS 14 or later on Apple Silicon.
  */
 
-const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.8.0/';
+const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.8.1/';
 const ENGINES = [
     'Linux x86_64' => ['hemog-linux-x86_64', '0f3a1310fbeb4452c79a78d31459c3fa0280bf84e52ca383fda6137dceebdbe3'],
     'Linux aarch64' => ['hemog-linux-aarch64', '2508994601e4daac63bc9e7ac73df21def2db69b6cf35ad621d8025102af2e0f'],
