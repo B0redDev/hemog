@@ -1,4 +1,4 @@
-# hemog 🩸
+<h1><img src="https://raw.githubusercontent.com/B0redDev/hemog/main/wordpress/.wordpress-org/banner-1544x500.png" alt="hemog: share images full of your photos"></h1>
 
 **Social cards filled with your photos, instead of a title on a gradient.** Short for *hem-OG-lobin*: it carries Open Graph images to every organ of your site.
 

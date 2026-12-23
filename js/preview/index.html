@@ -3,32 +3,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hemog template preview</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="icon.png">
 <style>
   :root {
-    color-scheme: light dark;
-    --page: #fafaf8;
-    --field: #fff;
-    --ink: #1b1b1d;
-    --muted: #55565c;
-    --line: #85868d;
-    --focus: #1a5fd0;
-    --error: #a40e26;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --page: #17181a;
-      --field: #212226;
-      --ink: #eceef0;
-      --muted: #a9adb5;
-      --line: #71747c;
-      --focus: #8ab4ff;
-      --error: #ff9a9a;
-    }
+    color-scheme: dark;
+    --page: #0a0a0a;
+    --field: #131211;
+    --ink: #fff;
+    --muted: #a3a09a;
+    --line: #77746e;
+    --red: #dc1f3a;
+    --error: #ff6b7f;
+    --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 1rem; background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
-  h1 { margin: 0 0 1rem; font-size: 1.25rem; }
+  body { margin: 0; padding: 1rem; background: var(--page); color: var(--ink); font: 0.9375rem/1.6 var(--mono); }
+  h1 { display: flex; align-items: center; gap: 1rem; min-height: 72px; margin: 0 0 1.5rem; background: url(cells.png) right / 640px 72px no-repeat; font-size: 1rem; font-weight: 400; }
+  h1 img { width: auto; height: 40px; aspect-ratio: auto; }
+  @media (max-width: 899px) { h1 { background-image: none; } }
   main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
   @media (min-width: 900px) {
     main { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto 1fr; grid-template-areas: "editor card" "editor controls"; align-items: start; }
@@ -43,37 +35,41 @@
   img:not([src]) { visibility: hidden; }
   #card { max-width: 1200px; }
   #small { width: 300px; max-width: 100%; }
-  .stale img { opacity: 0.4; }
+  .stale section img { opacity: 0.4; }
   #status { color: var(--error); overflow-wrap: anywhere; white-space: pre-wrap; }
   #status:empty { margin: 0; }
   label { display: inline-block; }
   textarea, input:not([type]), select, button {
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--field);
     color: var(--ink);
     font: inherit;
     padding: 0.375rem 0.625rem;
   }
-  textarea { display: block; width: 100%; resize: vertical; tab-size: 2; font: 1rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  textarea { display: block; width: 100%; resize: vertical; tab-size: 2; font-size: 1rem; line-height: 1.5; }
   @media (min-width: 900px) { textarea { font-size: 0.875rem; } }
   input:not([type]) { display: block; width: 100%; }
   input[type="file"] { max-width: 100%; font: inherit; }
   select, button { cursor: pointer; }
+  button:hover { border-color: var(--red); background: var(--red); color: #fff; }
+  input[type="radio"], input[type="checkbox"] { accent-color: var(--red); }
+  ::selection { background: var(--red); color: #fff; }
   textarea:read-only { border-style: dashed; }
   [hidden] { display: none !important; }
   #empty { overflow-wrap: anywhere; }
   fieldset { min-width: 0; margin: 1rem 0 0; padding: 0; border: 0; }
-  legend { padding: 0; font-weight: 600; }
+  legend { padding: 0 0 2px; border-bottom: 3px solid var(--red); text-transform: uppercase; letter-spacing: 0.05em; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.5rem; }
   details { margin-top: 1rem; }
   summary { cursor: pointer; }
-  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
-  ul { padding-left: 1.25rem; }
-  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  summary::marker { color: var(--red); }
+  code { font: inherit; color: var(--ink); overflow-wrap: anywhere; }
+  ul { padding-left: 1.25rem; color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 </style>
 
-<h1>hemog template preview</h1>
+<h1><img src="logo.png" alt="hemog"> template preview</h1>
 <main>
   <section id="card-pane" aria-label="Card">
     <img id="card" alt="The card drawn from the template">

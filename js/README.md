@@ -1,4 +1,4 @@
-# hemog 🩸
+<h1><img src="https://raw.githubusercontent.com/B0redDev/hemog/main/wordpress/.wordpress-org/banner-1544x500.png" alt="hemog: share images full of your photos"></h1>
 
 ![A card titled “The best trips of the year” beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
 

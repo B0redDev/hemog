@@ -14,6 +14,7 @@ const SERVED = /^\/(core\.js|(preview|dist|templates)\/\w[\w.-]*)$/;
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".png": "image/png",
   ".txt": "text/plain; charset=utf-8",
   ".wasm": "application/wasm",
 };
