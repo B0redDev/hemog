@@ -1,0 +1,18 @@
+---
+import { posts } from "../posts";
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Latest posts</title>
+    <meta property="og:image" content={new URL("/og.jpg", Astro.site)} />
+  </head>
+  <body>
+    <h1>Latest posts</h1>
+    <ul>
+      {posts.map(({ title }) => <li>{title}</li>)}
+    </ul>
+    <img src="/og.jpg" width="1200" height="630" alt="" />
+  </body>
+</html>

@@ -2,6 +2,32 @@ namespace hemog
 
 const MAX_INPUT: u64 = 1_073_741_824
 
+/// Draws the card of a frame on every core. `laps` collects a timestamp at the start and after each stage.
+priv fn render(input: [u8], mut laps: Vec<u64>) -> Drawn needs { std.tasks.Tasks } fails { BadInput } {
+    laps.push(std.perf.now_ns())
+    let p = plan(input)?
+    let complete = p.complete
+    let tilted: Vec<u8> = []
+    if p.places.len() > 0 {
+        let order: Vec<u64> = [i for i in 0..p.places.len()]
+        let tiles = std.tasks.par_map_dynamic(order, 1) { i => p.tile(input, i) }
+        let layer = blank()
+        for i in 0..tiles.len() {
+            place(mut layer, tiles[i], p.places[i])
+            complete = complete && tiles[i].ok
+        }
+        laps.push(std.perf.now_ns())
+        let tilt = Tilt.new()
+        tilted = blank()
+        let rows = tilted.slice_mut(0, tilted.len())
+        std.tasks.par_for_chunks_mut(mut rows, W * 8) { y, row => tilt.row(layer, y, mut row) }
+        laps.push(std.perf.now_ns())
+    }
+    let jpeg = p.finish(input, move tilted, mut laps)?
+    laps.push(std.perf.now_ns())
+    Drawn { jpeg: move jpeg, complete }
+}
+
 priv fn ms(from: u64, to: u64) -> str {
     let tenths = (to - from) / 100_000
     "${tenths / 10}.${tenths % 10}"
@@ -18,7 +44,12 @@ priv fn bench(input: [u8], n: u64) needs { std.sys.Stdio, std.tasks.Tasks } fail
         totals.push(laps[laps.len() - 1] - start)
     }
     totals.sort()
-    std.sys.Stdio.eprintln("median=${ms(0, totals[n / 2])}ms min=${ms(0, totals[0])}ms | photos=${ms(laps[0], laps[1])} tilt=${ms(laps[1], laps[2])} shrink=${ms(laps[2], laps[3])} shade=${ms(laps[3], laps[4])} brand+jpeg=${ms(laps[4], laps[5])}")
+    let total = "median=${ms(0, totals[n / 2])}ms min=${ms(0, totals[0])}ms"
+    if laps.len() < 6 {
+        std.sys.Stdio.eprintln(total)
+        return
+    }
+    std.sys.Stdio.eprintln("$total | photos=${ms(laps[0], laps[1])} tilt=${ms(laps[1], laps[2])} shrink=${ms(laps[2], laps[3])} shade=${ms(laps[3], laps[4])} brand+jpeg=${ms(laps[4], laps[5])}")
 }
 
 priv fn run(args: view Vec<str>) -> u8

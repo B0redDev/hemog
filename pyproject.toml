@@ -23,7 +23,7 @@ artifacts = ["python/hemog/bin/hemog"]
 [tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["bench/out", "python/hemog/bin"]
+exclude = ["/bench/out", "/python/hemog/bin", "/js", "/examples"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

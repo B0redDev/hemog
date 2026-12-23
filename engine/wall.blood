@@ -76,7 +76,7 @@ priv fn gradient(n: u32) -> Vec<u8> fails { image.Error } {
 }
 
 /// A box at 2×: the photo, the title over a dark fade, the badge in a disc.
-pub fn tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, accent: u32) -> Tile {
+pub fn draw_tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, accent: u32) -> Tile {
     let (wi, hi) = (slot.w * 2, slot.h * 2)
     let (w, h) = (wi.to_u64(), hi.to_u64())
     let ok = true
@@ -249,14 +249,19 @@ priv fn tilt_row(src: [u8], y: u64, weights: [i16], pairs16: [i16], mut out: [u8
     }
 }
 
-/// The layer, tilted.
-pub fn tilt(layer: view Vec<u8>) -> Vec<u8> needs { std.tasks.Tasks } {
-    let out: Vec<u8> = Vec.filled(layer.len(), 0)
-    let weights = bicubic()
-    let pairs = paired(weights)
-    let rows = out.slice_mut(0, out.len())
-    std.tasks.par_for_chunks_mut(mut rows, W * 8) { y, row =>
-        tilt_row(layer.view_of(), y, weights.view_of(), pairs.view_of(), mut row)
-    }
-    out
+/// The weights `tilt_row` needs, the same for every row.
+pub struct Tilt { priv down: Vec<i16>, priv across: Vec<i16> }
+
+pub fn Tilt.new() -> Tilt {
+    let down = bicubic()
+    let across = paired(down)
+    Tilt { down: move down, across: move across }
 }
+
+/// Draws a row of the tilted layer.
+pub fn Tilt.row(t: view Tilt, layer: view Vec<u8>, y: u64, mut out: [u8]) {
+    tilt_row(layer.view_of(), y, t.down.view_of(), t.across.view_of(), mut out)
+}
+
+/// The empty 2× layer.
+pub fn blank() -> Vec<u8> { Vec.filled(W * H * 16, 0) }

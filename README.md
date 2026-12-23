@@ -2,9 +2,9 @@
 
 Photo-rich Open Graph images, fast. Short for *hem-OG-lobin*: it carries OG images to every organ of your site.
 
-You give it a title and some photos; it gives you a 1200×630 JPEG with a tilted wall of them, your logo and your colors. The engine is written in [Blood](https://github.com/anomalyco/blood): no browser, no Node, no external service.
+You give it a title and some photos; it gives you a 1200×630 JPEG with a tilted wall of them, your logo and your colors. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as a native program from Python and as WebAssembly from JavaScript, with the same bytes out of both. No browser, no external service.
 
-> **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process, so a photo that crashes the engine costs you one card, not your web server.
+> **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process or WebAssembly instance, so a photo that crashes the engine costs you one card, not your server.
 
 ## Python
 
@@ -41,15 +41,48 @@ urlpatterns = [..., path("og/", include("hemog.django.urls"))]
 
 `items` are dicts or objects with `photo` (an image field or a storage name), `title` and `badge`. The URL is signed and holds everything drawn, so nobody can make your server draw something else, and new content or a new brand gets a new URL. Put a cache in front: complete cards are served as immutable.
 
+## Astro
+
+```ts
+// src/pages/og.jpg.ts
+import { card } from "hemog/astro";
+import { posts } from "../posts";
+
+export const GET = card(() => ({
+  title: "Latest posts",
+  items: posts.map(({ cover, title }) => ({ photo: cover, title })),
+  brand: { accent: "#fa4b2a" },
+}));
+```
+
+Then `<meta property="og:image" content={new URL("/og.jpg", Astro.site)} />`. A `photo` is an imported image, a URL or the encoded bytes. It works in static builds and on demand; for a card per page, add `getStaticPaths` to a `[slug].jpg.ts` and read `params` in the function. There is a whole site in [`examples/astro`](examples/astro).
+
+On Cloudflare, prefer static builds. Drawing on demand takes more CPU time than the free plan allows, and a Worker's 128 MB of memory is tight for photos much larger than 1920×1080.
+
+## JavaScript
+
+```js
+import { wall } from "hemog";
+
+const { jpeg, complete } = await wall("Latest reviews", [{ photo: bytes, title: "Stage Tour", badge: 7.5 }], {
+  shape: "portrait",
+  brand: { accent: "#fa4b2a", logo: logoBytes },
+});
+```
+
+It has no dependencies.
+
 ## Speed
 
 Twelve new photos to a finished JPEG, against [Takumi](https://github.com/kane50613/takumi) 2 through `takumi-py`. Median of 9 runs on a 16-thread AMD CPU:
 
-| Photos | takumi-py | hemog, 1 thread | hemog, 4 threads |
-|---|---|---|---|
-| 800×450 | 104 ms | 63 ms | 35 ms |
-| 1920×1080 | 205 ms | 112 ms | 57 ms |
-| 3840×2160 | 512 ms | 282 ms | 140 ms |
+| Photos | takumi-py | hemog, 1 thread | hemog, 4 threads | hemog, WebAssembly |
+|---|---|---|---|---|
+| 800×450 | 104 ms | 63 ms | 35 ms | 137 ms |
+| 1920×1080 | 205 ms | 112 ms | 57 ms | 277 ms |
+| 3840×2160 | 512 ms | 282 ms | 140 ms | 749 ms |
+
+WebAssembly has one thread, and was measured in Node 26.
 
 Takumi lays out any HTML and CSS; hemog draws one design. These are photos neither has seen before: when the same ones come back, Takumi reuses the decoded pixels and can beat hemog on one thread. Run it yourself with `uv run --group bench python bench/bench.py`.
 
@@ -70,6 +103,10 @@ uv run pytest
 cd engine && BLOOD_CPU=generic blood test   # generic works around a linker bug in Blood's development builds
 ```
 
-`engine/` is the Blood program: it reads a frame of length-prefixed parts from stdin (`engine/card.blood`) and writes a JPEG to stdout. `python/` is a thin wrapper around it.
+```sh
+cd js && npm run build && npm test   # also needs uv, which brings the WebAssembly linker
+```
+
+`engine/` is the Blood program: it turns a frame of length-prefixed parts (`engine/card.blood`) into a JPEG, in parallel from `main.blood` and on one thread from `wasm.blood`. `python/` and `js/` are thin wrappers around it.
 
 MIT. The bundled Geist font is under the [SIL Open Font License](python/hemog/fonts/OFL.txt).

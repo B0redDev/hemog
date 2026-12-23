@@ -1,0 +1,7 @@
+{
+  "name": "hemog-astro-example",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "astro dev", "build": "astro build" },
+  "dependencies": { "astro": "^7.5.3", "hemog": "file:../../js" }
+}

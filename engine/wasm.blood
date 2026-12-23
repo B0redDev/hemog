@@ -1,0 +1,40 @@
+namespace hemog
+
+/// Draws the card of a frame on the only thread WebAssembly has.
+priv fn render_here(input: [u8]) -> Drawn fails { BadInput } {
+    let p = plan(input)?
+    let complete = p.complete
+    let tilted: Vec<u8> = []
+    if p.places.len() > 0 {
+        let layer = blank()
+        for i in 0..p.places.len() {
+            let tile = p.tile(input, i)
+            place(mut layer, tile, p.places[i])
+            complete = complete && tile.ok
+        }
+        let tilt = Tilt.new()
+        tilted = blank()
+        for y in 0..H * 2 {
+            let row = tilted.slice_mut(y * W * 8, (y + 1) * W * 8)
+            tilt.row(layer, y, mut row)
+        }
+    }
+    let laps: Vec<u64> = []
+    let jpeg = p.finish(input, move tilted, mut laps)?
+    Drawn { jpeg: move jpeg, complete }
+}
+
+/// Draws the card of a frame into `out`. Returns the bytes written × 4, plus 0 when the card is
+/// complete, 1 when a photo was missing or broken, 2 when `out` holds an error message instead.
+@export("hemog_render")
+pub fn hemog_render(input: [u8], mut out: [u8]) -> i64 {
+    let (bytes, status) = try {
+        let card = render_here(input)?
+        (move card.jpeg, if card.complete { 0i64 } else { 1i64 })
+    } catch {
+        BadInput { reason } => (std.bytes.of_str(reason), 2i64)
+    }
+    let n = std.num.min<u64>(bytes.len(), out.len())
+    for i in 0..n { out[i] = bytes[i] }
+    n.to_i64() * 4 + status
+}
