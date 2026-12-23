@@ -23,6 +23,7 @@ class CustomBuildHook(BuildHookInterface):
         blood = shutil.which("blood") or str(Path.home() / ".blood/bin/blood")
         # BLOOD_CPU=generic, a workaround for development builds, would drop AVX2 and slow the engine down
         env = {key: value for key, value in os.environ.items() if key != "BLOOD_CPU"}
+        subprocess.run([blood, "pkg", "fetch"], cwd=root / "engine", env=env, check=True)
         subprocess.run([blood, "build", "hemog.main", "-o", str(engine)], cwd=root / "engine", env=env, check=True)
         build_data["pure_python"] = False
         build_data["tag"] = f"py3-none-{TAGS[platform.system(), platform.machine()]}"
