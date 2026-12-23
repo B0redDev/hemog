@@ -280,6 +280,7 @@ priv fn set_attribute(mut node: Node, name: str, value: str) fails { BadInput } 
         "class" => node.classes = value.split_whitespace(),
         "id" => node.id = value.trim(),
         "style" => node.style = value.clone(),
+        "data-at" => node.mark = value.trim(),
         "alt" if node.tag == "img" => {}
         "src" if node.tag == "img" => {
             node.src = value.trim()

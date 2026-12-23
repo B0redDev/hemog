@@ -141,6 +141,26 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
     })
 }
 
+/// Where the elements with a `data-at` are, for an editor: a line each, with that mark, x, y, width and height, and
+/// the size its text was drawn at, or 0.
+pub fn Scene.boxes(s: view Scene) -> str {
+    let out = ""
+    for i in 0..s.spots.len() {
+        let node = s.doc.nodes[i]
+        if node.mark.is_empty() { continue }
+        let (x, y, w, h) = snapped(s.spots[i])
+        // the wall takes no room: it is behind the whole card
+        if node.tag == "hemog-wall" {
+            w = W.to_f64()
+            h = H.to_f64()
+        }
+        let size: f64 = 0.0
+        for c in node.children { size = std.f64.max(size, s.spots[c].size) }
+        out.push("${node.mark} ${x.to_i64()} ${y.to_i64()} ${w.to_i64()} ${h.to_i64()} ${size.to_i64()}\n")
+    }
+    out
+}
+
 /// A box on whole pixels: x, y, width, height.
 priv fn snapped(spot: view Spot) -> (f64, f64, f64, f64) {
     let (x, y) = (spot.x.round(), spot.y.round())

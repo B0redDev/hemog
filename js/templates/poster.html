@@ -1,0 +1,14 @@
+<!-- The photo in a frame, with the title in capitals under it.
+     Names: title, cover, site, date. All but the title can be left out. -->
+<style>
+  body { display: flex; flex-direction: column; gap: 32px; padding: 48px; background: var(--background) }
+  .photo { width: 100%; height: 300px }
+  h1 { flex: 1; font-size: 84px; line-height: 1.05; line-clamp: 2; --min-font-size: 44px; text-transform: uppercase }
+  .foot { display: flex; justify-content: space-between; font-size: 26px; color: var(--accent) }
+</style>
+{{#cover}}<img class="photo" src="{{cover}}">{{/cover}}
+<h1>{{title}}</h1>
+<div class="foot">
+  {{#site}}<p>{{site}}</p>{{/site}}
+  {{#date}}<p>{{date}}</p>{{/date}}
+</div>

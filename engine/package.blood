@@ -2,6 +2,6 @@ Package {
     name: "hemog"
     version: "0.1.0"
     entry: "hemog.main"
-    ffi: Ffi { symbols: ["hemog_render"] }
+    ffi: Ffi { symbols: ["hemog_render", "hemog_boxes"] }
     deps: [Dep { name: "image", source: .Blood }, Dep { name: "svg", source: .Blood }]
 }

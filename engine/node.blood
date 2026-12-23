@@ -17,6 +17,8 @@ pub struct Node {
     pub src: str = ""
     /// Of a `hemog-wall`: "portrait" or "landscape".
     pub shape: str = ""
+    /// The `data-at` attribute: whatever an editor calls the element. Nothing is drawn from it.
+    pub mark: str = ""
     pub text: str = ""
     /// The index of the parent. The root is its own.
     pub parent: u64 = 0

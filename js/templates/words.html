@@ -1,0 +1,12 @@
+<!-- No photo needed: the title in very large letters on the accent color.
+     Names: title, category or else site. All but the title can be left out. -->
+<style>
+  body { display: flex; flex-direction: column; justify-content: space-between; padding: 64px; background: var(--accent) }
+  .kicker { font-size: 32px; font-weight: 700; color: var(--background) }
+  h1 { font-size: 104px; line-height: 1.05; line-clamp: 4; --min-font-size: 56px; color: var(--background) }
+</style>
+<div class="top">
+  {{#category}}<p class="kicker">{{category}}</p>{{/category}}
+  {{^category}}{{#site}}<p class="kicker">{{site}}</p>{{/site}}{{/category}}
+</div>
+<h1>{{title}}</h1>

@@ -4,10 +4,10 @@
 
 ![A black card titled “The best trips of the year” in large condensed letters, beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
 
-Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors. Or [design your own card](#templates) in HTML and CSS.
+Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors. Or design your own.
 
 - **Fast.** Twelve full HD photos become a card in 57 ms on four threads. [See the numbers](#speed).
-- **Yours.** A card is an HTML and CSS file, with a live preview drawn by the real engine.
+- **Yours.** [Design your card](#templates) by clicking on it, or write it in HTML and CSS.
 - **Works where your site does.** WordPress, EmDash, Astro, Django, or plain PHP, Python and JavaScript, Cloudflare Workers included.
 - **Nothing to run or pay for.** No headless browser, no external service, no account.
 - **One engine everywhere.** It is written in [Blood](https://github.com/anomalyco/blood) and runs as a native program or as WebAssembly, so the same card looks the same on every platform.
@@ -34,6 +34,16 @@ Python (3.10+) and PHP (8.1+) run the native engine, which needs [Linux x86-64](
 
 ## Templates
 
+Design a card in the editor, and use the file it saves on any platform:
+
+```sh
+npx hemog preview card.html
+```
+
+![The editor: the elements of the card on the left, the card in the middle with its title chosen, its controls on the right, and below the same card with a short title, a very long one, without a photo and with only a title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/editor.webp)
+
+Click anything on the card to change it. Below it, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
+
 | `cover.html` | `article.html` |
 |---|---|
 | ![The title in large letters over a photo of a balloon above palm trees, with the logo and the site's name](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/cover.jpg) | ![The title, author and date on a light background, with a photo on the right](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/article.jpg) |
@@ -57,13 +67,7 @@ A template is HTML and CSS, with names in double braces where your content goes:
 </div>
 ```
 
-See it while you write, redrawn at every save:
-
-```sh
-npx hemog preview card.html
-```
-
-Start from [`cover.html`, `article.html` or `wall.html`](https://github.com/B0redDev/hemog/tree/main/js/templates). Then:
+The [five templates](https://github.com/B0redDev/hemog/tree/main/js/templates) that the editor starts from are files too. To use yours:
 
 | | |
 |---|---|
@@ -311,4 +315,4 @@ wp eval-file wordpress/tests.php             # on a throwaway site with the plug
 
 ## License
 
-MIT, except the WordPress plugin in `wordpress/`, which is GPL-2.0-or-later. The bundled Geist font is under the [SIL Open Font License](https://github.com/B0redDev/hemog/blob/main/python/hemog/fonts/OFL.txt). The photos in the example cards are from [Unsplash](https://unsplash.com), through [Lorem Picsum](https://picsum.photos).
+MIT, except the WordPress plugin in `wordpress/`, which is GPL-2.0-or-later. The bundled Geist font is under the [SIL Open Font License](https://github.com/B0redDev/hemog/blob/main/python/hemog/fonts/OFL.txt). So are Anton and JetBrains Mono, which the editor uses. The photos in the example cards are from [Unsplash](https://unsplash.com), through [Lorem Picsum](https://picsum.photos).

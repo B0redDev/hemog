@@ -51,7 +51,7 @@ test("brand.fontRegular changes a template's regular text, and nothing of the wa
 test("the shipped templates draw with everything and with nothing", async () => {
   const folder = new URL("../templates/", import.meta.url);
   const names = readdirSync(folder).filter((name) => name.endsWith(".html"));
-  assert.deepEqual(names.sort(), ["article.html", "cover.html", "wall.html"]);
+  assert.deepEqual(names.sort(), ["article.html", "cover.html", "poster.html", "wall.html", "words.html"]);
   const photo = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
   const logo = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="200" height="64" fill="#fff"/></svg>');
   const full = {

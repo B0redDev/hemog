@@ -42,7 +42,22 @@ pub fn hemog_render(input: [u8], mut out: [u8]) -> i64 {
     } catch {
         BadInput { reason } => (std.bytes.of_str(reason), 2i64)
     }
+    written(bytes, status, mut out)
+}
+
+priv fn written(bytes: [u8], status: i64, mut out: [u8]) -> i64 {
     let n = std.num.min<u64>(bytes.len(), out.len())
     for i in 0..n { out[i] = bytes[i] }
     n.to_i64() * 4 + status
+}
+
+/// Writes the `Scene.boxes` of a frame into `out`, without drawing it. Returns as `hemog_render` does.
+@export("hemog_boxes")
+pub fn hemog_boxes(input: [u8], mut out: [u8]) -> i64 {
+    let (text, status) = try {
+        (if stage(input)? is .Some(scene) { scene.boxes() } else { "" }, 0i64)
+    } catch {
+        BadInput { reason } => (reason, 2i64)
+    }
+    written(std.bytes.of_str(text), status, mut out)
 }

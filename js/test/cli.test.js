@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ test("preview serves the page and the file, and says when it is saved", { timeou
   const url = new URL(String(line).match(/http:\S+/)[0]);
   const text = async (path) => (await fetch(new URL(path, url))).text();
 
-  assert.match(await text(url), /hemog template preview/);
+  assert.match(await text(url), /hemog template editor/);
   assert.match(await text("/core.js"), /export function engine/);
   assert.equal(await text("/file"), "<h1>{{title}}</h1>");
 
@@ -47,8 +47,34 @@ test("preview serves the page and the file, and says when it is saved", { timeou
   writeFileSync(join(folder, "new"), "<h1>saved</h1>");
   renameSync(join(folder, "new"), file);
   assert.match((await events.read()).value, /^event: change$/m);
-  await events.cancel();
   assert.equal(await text("/file"), "<h1>saved</h1>");
+
+  const put = (body, origin = url.origin) => fetch(new URL("/file", url), { method: "PUT", body, headers: { origin } });
+  assert.equal((await put("<h1>edited</h1>")).status, 204);
+  assert.equal(readFileSync(file, "utf8"), "<h1>edited</h1>");
+  assert.match((await events.read()).value, /^event: change$/m);
+  await events.cancel();
+  // another site can't write it, and nobody can fill the disk
+  assert.equal((await put("<h1>evil</h1>", "http://evil.example")).status, 403);
+  assert.equal((await put("x".repeat(2 << 20)).catch(() => ({ status: 413 }))).status, 413);
+  assert.equal(readFileSync(file, "utf8"), "<h1>edited</h1>");
+});
+
+test("a file that isn't there is empty until it is saved", { timeout: 10_000 }, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "hemog-"));
+  const server = spawn(process.execPath, [cli, "preview", join(folder, "new.html"), "--port", "0"]);
+  t.after(() => {
+    server.kill();
+    rmSync(folder, { recursive: true });
+  });
+  const [line] = await once(server.stdout, "data");
+  const url = new URL("/file", String(line).match(/http:\S+/)[0]);
+  const response = await fetch(url);
+  assert.equal(response.headers.get("x-file-name"), "new.html");
+  assert.equal(await response.text(), "");
+  assert.ok(!existsSync(join(folder, "new.html")));
+  assert.equal((await fetch(url, { method: "PUT", body: "<p>x</p>", headers: { origin: url.origin } })).status, 204);
+  assert.equal(readFileSync(join(folder, "new.html"), "utf8"), "<p>x</p>");
 });
 
 test("anything but preview FILE prints the usage", () => {

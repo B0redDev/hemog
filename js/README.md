@@ -47,7 +47,7 @@ const template = `<style>
 const { jpeg } = await render(template, { title: "Hello", data: { author: "Ada Lovelace" } });
 ```
 
-Templates take a small part of HTML and CSS, and anything outside it is an error that names it. To write one, with the card redrawn at every save and the whole list of what it can use:
+Templates take a small part of HTML and CSS, and anything outside it is an error that names it. To design one by clicking on the card, or to write it with the whole list of what it can use at hand:
 
 ```sh
 npx hemog preview card.html   # --port 4400

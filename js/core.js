@@ -46,7 +46,7 @@ export function frame(title, items, { shape = "portrait", brand = {}, quality = 
 /** `wall` and `render` on a compiled engine, which `load` resolves to on first use. */
 export function engine(load) {
   let module;
-  async function draw(input) {
+  async function run(name, input) {
     module ??= load();
     // an instance per card: a photo that crashes the engine can't harm the next card, and its memory is freed
     const { exports } = await WebAssembly.instantiate(await module);
@@ -57,7 +57,7 @@ export function engine(load) {
       output = exports.blood_alloc(OUTPUT, 16) >>> 0;
       if (!from || !output) throw new RenderError("the photos don't fit in memory");
       new Uint8Array(exports.memory.buffer).set(input, from);
-      result = Number(exports.hemog_render(from, input.length, output, OUTPUT));
+      result = Number(exports[name](from, input.length, output, OUTPUT));
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw new RenderError("the engine crashed", { cause: error });
       throw error;
@@ -65,7 +65,11 @@ export function engine(load) {
     const status = result % 4;
     const data = new Uint8Array(exports.memory.buffer).slice(output, output + (result - status) / 4);
     if (status === 2) throw new RenderError(new TextDecoder().decode(data));
-    return { jpeg: data, complete: status === 0 };
+    return { data, complete: status === 0 };
+  }
+  async function draw(input) {
+    const { data: jpeg, complete } = await run("hemog_render", input);
+    return { jpeg, complete };
   }
   return {
     async wall(title, items, options) {
@@ -77,6 +81,14 @@ export function engine(load) {
     async render(template, { title = "", items = [], data, brand, quality } = {}) {
       if (typeof template !== "string" || !template) throw new TypeError("the template must be the HTML text, not empty");
       return draw(frame(title, [...items], { template, data, brand, quality }));
+    },
+    /** Where the elements with a `data-at` are drawn, for an editor: `size` is that of their text, once it fits. */
+    async boxes(template, { title = "", items = [], data, brand } = {}) {
+      const { data: lines } = await run("hemog_boxes", frame(title, [...items], { template, data, brand }));
+      return new TextDecoder().decode(lines).split("\n").filter(Boolean).map((line) => {
+        const [mark, x, y, width, height, size] = line.split(" ");
+        return { mark, x: +x, y: +y, width: +width, height: +height, size: +size };
+      });
     },
   };
 }
