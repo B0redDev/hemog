@@ -276,17 +276,43 @@ export function unset(model, node, name) {
   return splice(model.text, at, to, "");
 }
 
-/** Removes a node with what is in it, the section that only wrapped it, and the CSS that nothing else uses. */
-export function remove(model, node) {
-  const { text, nodes, rules } = model;
-  let { at, end } = node;
+/** Sets several properties of one node. null takes one away; a side that others share becomes `auto` instead. */
+export function change(model, node, pairs) {
+  const index = model.nodes.indexOf(node);
+  return Object.entries(pairs).reduce((text, [name, value]) => {
+    const now = parse(text);
+    if (value !== null) return set(now, now.nodes[index], name, value);
+    const without = parse(unset(now, now.nodes[index], name));
+    const left = SIDES.includes(name) && given(without, without.nodes[index])[name];
+    return left && left.value !== "auto" ? set(without, without.nodes[index], name, "auto") : without.text;
+  }, model.text);
+}
+
+/** Where a node starts and ends in the text, with the sections that wrap nothing else. */
+function extent(text, { at, end }) {
   for (;;) {
     const before = text.slice(0, at).match(/\{\{\s*[#^]\s*([\w.]+)\s*\}\}\s*$/);
     const after = text.slice(end).match(/^\s*\{\{\s*\/\s*([\w.]+)\s*\}\}/);
-    if (!before || before[1] !== after?.[1]) break;
+    if (!before || before[1] !== after?.[1]) return { at, end };
     at -= before[0].length;
     end += after[0].length;
   }
+}
+
+/** The same, or the whole lines when there is nothing else on them. */
+function lines(text, { at, end }) {
+  const start = text.lastIndexOf("\n", at - 1) + 1;
+  const stop = find(text, "\n", end);
+  if (text.slice(start, at).trim() || text.slice(end, stop).trim()) return { at, end };
+  return { at: start, end: Math.min(stop + 1, text.length) };
+}
+
+const indentAt = (text, at) => text.slice(text.lastIndexOf("\n", at - 1) + 1).match(/^[ \t]*/)[0];
+
+/** Removes a node with what is in it, the section that only wrapped it, and the CSS that nothing else uses. */
+export function remove(model, node) {
+  const { text, nodes, rules } = model;
+  const { at, end } = extent(text, node);
   const gone = (other) => other.at >= node.at && other.end <= node.end;
   const cuts = [[at, end]];
   for (const rule of rules) {
@@ -294,14 +320,143 @@ export function remove(model, node) {
     if (about.length && about.every(gone)) cuts.push([rule.at, rule.close + 1]);
   }
   let out = text;
-  for (let [from, to] of cuts.sort((a, b) => b[0] - a[0])) {
-    // the whole line, when nothing else is on it
-    const start = out.lastIndexOf("\n", from - 1) + 1;
-    const stop = find(out, "\n", to);
-    if (!out.slice(start, from).trim() && !out.slice(to, stop).trim()) [from, to] = [start, Math.min(stop + 1, out.length)];
-    out = splice(out, from, to, "");
+  for (const [from, to] of cuts.sort((a, b) => b[0] - a[0])) {
+    const cut = lines(out, { at: from, end: to });
+    out = splice(out, cut.at, cut.end, "");
   }
   return out;
+}
+
+/** Whether other elements can be put in a node. */
+export const takes = (node) => !["img", "hemog-wall"].includes(node.tag) && !node.words;
+/** Whether a node is another one, or somewhere in it. */
+export const within = (node, other) => {
+  for (let up = node; up; up = up.parent) if (up === other) return true;
+  return false;
+};
+
+/** Whether `node` may go "before", "after" or "inside" `target`. */
+export function canMove(node, target, where) {
+  if (node.tag === "body" || within(target, node)) return false;
+  const parent = where === "inside" ? target : target.parent;
+  return Boolean(parent) && (where !== "inside" || takes(target)) && (node.tag !== "hemog-wall" || parent.tag === "body");
+}
+
+/** Puts text next to a node or at the end of what is in it, on a line of its own. Gives the text, where it was put in (`from`) and where it starts. */
+function insert(model, target, where, piece) {
+  const { text } = model;
+  const wide = (indent) => piece.split("\n").map((line, i) => (i && line.trim() ? indent + line : line)).join("\n");
+  if (where === "inside" && target.at < 0) return { text: `${text.trimEnd()}\n${piece}\n`, from: text.trimEnd().length, at: text.trimEnd().length + 1 };
+  if (where === "inside") {
+    const indent = `${indentAt(text, target.at)}${target.tag === "body" ? "" : "  "}`;
+    const end = target.inner + text.slice(target.inner, target.close).trimEnd().length;
+    return { text: splice(text, end, target.close, `\n${indent}${wide(indent)}\n${indentAt(text, target.at)}`), from: end, at: end + 1 + indent.length };
+  }
+  const { at, end } = extent(text, target);
+  const indent = indentAt(text, at);
+  if (where === "before") return { text: splice(text, at, at, `${wide(indent)}\n${indent}`), from: at, at };
+  return { text: splice(text, end, end, `\n${indent}${wide(indent)}`), from: end, at: end + 1 + indent.length };
+}
+
+/** A piece of the text with the indentation of its first line taken from the others. */
+function flush(text, { at, end }) {
+  const indent = indentAt(text, at);
+  return text.slice(at, end).split("\n").map((line, i) => (i && line.startsWith(indent) ? line.slice(indent.length) : line)).join("\n");
+}
+
+/** The element that starts at or after a place in the text: what was just put there. */
+const landed = ({ text, at }) => ({ text, index: parse(text).nodes.findIndex((node) => node.at >= at) });
+
+/** Moves a node "before", "after" or "inside" another. Gives the text and the index the node has in it. */
+export function move(model, node, target, where) {
+  if (!canMove(node, target, where)) return { text: model.text, index: model.nodes.indexOf(node) };
+  const from = extent(model.text, node);
+  const put = insert(model, target, where, flush(model.text, from));
+  // what was put before the old place pushed it on
+  const shift = put.from <= from.at ? put.text.length - model.text.length : 0;
+  const old = lines(put.text, { at: from.at + shift, end: from.end + shift });
+  return landed({ text: splice(put.text, old.at, old.end, ""), at: put.at > old.at ? put.at - (old.end - old.at) : put.at });
+}
+
+/** Another one of a node, right after it, with the same look. */
+export function duplicate(model, node) {
+  if (["body", "hemog-wall"].includes(node.tag)) return { text: model.text, index: model.nodes.indexOf(node) };
+  return landed(insert(model, node, "after", flush(model.text, extent(model.text, node))));
+}
+
+// --- Places on the card. A box is { x, y, width, height } in its pixels.
+
+export const CARD = { x: 0, y: 0, width: 1200, height: 630 };
+const px = (value) => (/^-?\d+(\.\d+)?(px)?$/.test(value) ? parseFloat(value) : undefined);
+const written = (n) => (Math.round(n) ? `${Math.round(n)}px` : "0");
+
+export const isFree = (model, node) => valueOf(model, node, "position") === "absolute";
+
+/** The node whose box a free node is placed in. */
+export function frameOf(model, node) {
+  let up = node.parent;
+  while (up.parent && !["relative", "absolute"].includes(valueOf(model, up, "position"))) up = up.parent;
+  return up;
+}
+
+/** For each direction: its two sides, what they are now, and the room there is. */
+function axes(model, node, box, frame) {
+  const value = valueOf(model, node, "margin").split(/\s+/);
+  const [top, right = top, bottom = top, left = right] = value.map((side) => px(side) ?? 0);
+  return [
+    { sides: ["left", "right"], at: box.x - frame.x, size: box.width, room: frame.width, margins: [left, right], length: "width" },
+    { sides: ["top", "bottom"], at: box.y - frame.y, size: box.height, room: frame.height, margins: [top, bottom], length: "height" },
+  ].map((axis) => ({ ...axis, now: axis.sides.map((side) => px(valueOf(model, node, side))) }));
+}
+
+/**
+ * Puts a free node in a place of its frame. It holds on to the nearest sides, so that a longer text grows away from
+ * them instead of over them.
+ */
+export function placeAt(model, node, box, frame) {
+  const pairs = {};
+  for (const { sides, at, size, room, margins, now } of axes(model, node, box, frame)) {
+    const values = [at - margins[0], room - at - size - margins[1]];
+    const both = now.every((side) => side !== undefined);
+    const far = at > room - at - size;
+    sides.forEach((side, i) => {
+      if (both || i === Number(far)) pairs[side] = written(values[i]);
+      else if (now[i] !== undefined) pairs[side] = null;
+    });
+  }
+  return change(model, node, pairs);
+}
+
+/** Moves a free node by some pixels, holding on to the sides it already does. */
+export function nudge(model, node, by, box, frame) {
+  const pairs = {};
+  for (const [i, { sides, now, at, margins }] of axes(model, node, box, frame).entries()) {
+    const step = [by.x, by.y][i];
+    if (!step) continue;
+    if (now.every((side) => side === undefined)) pairs[sides[0]] = written(at - margins[0] + step);
+    else sides.forEach((side, j) => now[j] !== undefined && (pairs[side] = written(now[j] + (j ? -step : step))));
+  }
+  return change(model, node, pairs);
+}
+
+/** Which way a node grows: 1 to the right or down, -1 when it is held by the other side. */
+export function growth(model, node) {
+  if (!isFree(model, node)) return { x: 1, y: 1 };
+  const held = (near, far) => (px(valueOf(model, node, near)) === undefined && px(valueOf(model, node, far)) !== undefined ? -1 : 1);
+  return { x: held("left", "right"), y: held("top", "bottom") };
+}
+
+/** Gives a node a width, a height or both; the rest of the box says where it is. */
+export function resize(model, node, box, frame, { width, height }) {
+  const pairs = {};
+  for (const { sides, at, room, margins, now, length } of axes(model, node, box, frame)) {
+    const size = { width, height }[length];
+    if (size === undefined) continue;
+    // between two sides, the second one moves
+    if (isFree(model, node) && now.every((side) => side !== undefined) && valueOf(model, node, length) === "auto") pairs[sides[1]] = written(room - at - size - margins[1]);
+    else pairs[length] = `${Math.max(1, Math.round(size))}px`;
+  }
+  return change(model, node, pairs);
 }
 
 const named = (name) => ({ html: (as) => `{{#${name}}}<p class="${as}">{{${name}}}</p>{{/${name}}}`, css: "font-size: 32px" });

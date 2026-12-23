@@ -41,6 +41,7 @@
   <nav id="layers" aria-label="Elements">
     <h2>Elements</h2>
     <ul id="tree"></ul>
+    <p id="order" class="hint">Drag to change the order. Later ones are drawn over earlier ones.</p>
     <label class="hidden" for="add">Add an element</label>
     <select id="add"><option value="">+ Add…</option></select>
   </nav>
@@ -98,6 +99,8 @@
 <dialog id="guide" aria-labelledby="guide-title">
   <div class="top"><h2 id="guide-title">What a template can use</h2><form method="dialog"><button>Close</button></form></div>
   <ul>
+    <li>Mouse: drag what is chosen to move it, its squares to resize it, and the rows of the list to change the order or put an element into another. <kbd>Alt</kbd> doesn't snap, <kbd>Shift</kbd> keeps the proportions, <kbd>Esc</kbd> gives up.</li>
+    <li>Keys, on the card or the list: arrows move what is placed anywhere by a pixel, with <kbd>Shift</kbd> by ten; <kbd>Alt</kbd> and the arrows change the order; <kbd>Ctrl D</kbd> duplicates, <kbd>Delete</kbd> removes, <kbd>Ctrl Z</kbd> takes back.</li>
     <li>Placeholders: <code>{{name}}</code>, paths such as <code>{{items.0.photo}}</code>, and <code>{{.}}</code> for the current element of a list. A missing name is empty. <code>{{! a comment}}</code>. None inside <code>&lt;style&gt;</code>.</li>
     <li>Sections: <code>{{#name}}…{{/name}}</code> is drawn once per element of a list, whose names come first, and once for any other value that isn't missing, false, null, "" or an empty list. <code>{{^name}}…{{/name}}</code> is drawn only when that would draw nothing.</li>
     <li>Names: <code>title</code>; <code>items</code> (<code>title</code>, <code>badge</code>, <code>photo</code>); <code>cover</code>, the first readable photo; <code>logo</code> and <code>backdrop</code>, empty when the brand has none; and every key of <code>data</code>, which wins over those. This page's data: <code>site</code>, <code>date</code>, <code>category</code>, <code>excerpt</code>, <code>author</code>, <code>avatar</code>.</li>

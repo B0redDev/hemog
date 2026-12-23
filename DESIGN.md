@@ -218,7 +218,8 @@ Plain words, short sentences, no selling. Say what a thing does, then stop: "Not
 - **Buttons** are rectangles with a border, and turn blood under the pointer. There is one `button-main` on a screen, for the thing people came to do.
 - **Choices** between a few options are one bordered row, the chosen one filled with blood. Longer lists are the browser's own select.
 - **Sliders** are a rule with a red block on it, for what is judged by eye; what is known in advance is typed.
-- **The outline** of a chosen element is 2px of blood, and a dashed 1px for the one under the pointer.
+- **The outline** of a chosen element is 2px of blood, with a square on each side that can be pulled, and a dashed 1px for the one under the pointer.
+- **What moves** stays under the pointer, with no spring and no delay. A thin line of blood shows what it lines up with, a thick one where it will land.
 - **Code** marks in blood the names that will be replaced, `{{title}}`, since they are what a template is about. The rest stays quiet.
 - **Tags** are solid blocks of blood behind one or two words in capitals.
 - **Focus** is 2px of white, 2px away. It has to be seen on black and on red.

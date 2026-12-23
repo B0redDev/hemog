@@ -63,8 +63,18 @@ header .row { gap: 0.5rem; margin-left: auto; }
 #card:not([src]) { visibility: hidden; }
 .stale #card, .stale #cases img { opacity: 0.4; }
 #over { position: absolute; inset: 0; overflow: hidden; cursor: pointer; }
+#over { user-select: none; }
 #over i { position: absolute; border: 2px solid var(--red); pointer-events: none; }
 #over i.near { border-style: dashed; border-width: 1px; }
+#over i.chosen { cursor: move; pointer-events: auto; touch-action: none; }
+#over i.ghost { border-style: dashed; background: #dc1f3a33; }
+#over i:is(.guide, .drop) { border: 0; background: var(--red); }
+#over i.guide { opacity: 0.7; }
+#over b { position: absolute; width: 10px; height: 10px; border: 1px solid #fff; background: var(--red); touch-action: none; }
+#over b::after { content: ""; position: absolute; inset: -6px; }
+#over b[data-grip="x"] { top: calc(50% - 5px); cursor: ew-resize; }
+#over b[data-grip="y"] { left: calc(50% - 5px); cursor: ns-resize; }
+#over b[data-grip="xy"] { cursor: nwse-resize; }
 #notes { padding-top: 0.5rem; background: var(--page); box-shadow: 0 0 0 4px var(--page); }
 #error { color: var(--error); overflow-wrap: anywhere; }
 #fix { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0; }
@@ -77,14 +87,27 @@ header .row { gap: 0.5rem; margin-left: auto; }
 
 #layers, #panel { padding: 1rem; background: var(--page); }
 #tree { margin: 0.75rem 0; }
-#tree button { display: flex; justify-content: space-between; gap: 0.75rem; width: 100%; border: 0; background: none; text-align: left; }
-#tree span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 0.6875rem; line-height: 1.8; }
+#tree button { position: relative; display: flex; align-items: center; gap: 0.75rem; width: 100%; border: 0; background: none; text-align: left; }
+#tree em { font-style: normal; }
+#tree .grip { flex: none; width: 0.5rem; height: 0.875rem; background: radial-gradient(var(--edge) 1px, transparent 1.2px) 0 0 / 4px 4px; cursor: grab; touch-action: none; }
+#tree button[aria-pressed="true"] .grip { background-image: radial-gradient(#fff 1px, transparent 1.2px); }
+#tree.sorting button { cursor: grabbing; transform: none; }
+#tree .moving { opacity: 0.5; }
+#tree [data-drop="inside"] { outline: 2px solid var(--red); outline-offset: -2px; }
+#tree [data-drop]:not([data-drop="inside"])::after { content: ""; position: absolute; left: var(--in); right: 0; height: 3px; background: #fff; }
+#tree [data-drop="before"]::after { top: -1px; }
+#tree [data-drop="after"]::after { bottom: -2px; }
+#tree span { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 0.6875rem; line-height: 1.8; }
 #tree button[aria-pressed="true"] { background: var(--red); font-weight: 700; }
 #tree button:is([aria-pressed="true"], :hover) span { color: #fff; }
+kbd { font: inherit; color: #fff; }
+#order { margin-bottom: 0.75rem; font-size: 0.6875rem; }
 #add { width: 100%; }
 
 #design, #content { display: flex; flex-direction: column; gap: 1rem; padding-top: 1rem; }
-#design .what { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+#design .what { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+#design .acts { display: flex; gap: 0.25rem; }
+#design .acts button { padding: 0.25rem 0.5rem; }
 #design .what h2 { font: 1.375rem/1.2 Poster, Impact, sans-serif; letter-spacing: 0; overflow-wrap: anywhere; }
 fieldset { display: flex; flex-direction: column; gap: 0.875rem; min-width: 0; }
 legend { margin-bottom: 0.875rem; padding-bottom: 2px; border-bottom: 2px solid var(--red); }

@@ -1,5 +1,6 @@
-import { PIECES, add, describe, lineOf, linesOf, locate, marked, nodeAt, parse, remove, set, unset, valueOf } from "./model.js";
+import { CARD, PIECES, add, canMove, change as changed, describe, duplicate, frameOf, growth, isFree, lineOf, linesOf, locate, marked, move, nodeAt, nudge, parse, placeAt, remove, resize, takes, valueOf, within } from "./model.js";
 import { DATA, LOGO, samples } from "./samples.js";
+import { dropAt, snap, snapEdge } from "./snap.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attributes = {}, ...children) => {
@@ -108,7 +109,7 @@ async function finish({ jpeg, complete, ms, places: found, error }) {
     if (error) for (const other of Object.keys(CASES)) due.delete(other);
     report(error ?? (complete ? "" : "A photo couldn't be read, so the card is drawn without it."), Boolean(error));
     if (!error) {
-      $("time").textContent = `Drawn in ${Math.round(ms)} ms. Click what you want to change; click again for what is underneath.`;
+      $("time").textContent = `Drawn in ${Math.round(ms)} ms. Click to choose, drag to move; click again for what is underneath.`;
       await put($("card"), jpeg);
       places = found;
       outline();
@@ -229,33 +230,233 @@ function outline(near) {
     Object.assign(mark.style, { left: `${x / 12}%`, top: `${y / 6.3}%`, width: `${width / 12}%`, height: `${height / 6.3}%` });
     return mark;
   };
-  const of = (index) => (index ? places.filter(({ mark }) => +mark === index) : [{ x: 0, y: 0, width: 1200, height: 630 }]);
-  $("over").replaceChildren(...of(chosen).map((place) => box(place)), ...(near === undefined || near === chosen ? [] : of(near).map((place) => box(place, "near"))));
+  if (drag?.moved) {
+    const { x, y } = drag.guides ?? {};
+    const lines = [x !== undefined && { ...CARD, x: Math.min(x, 1198), width: 2 }, y !== undefined && { ...CARD, y: Math.min(y, 628), height: 2 }].filter(Boolean);
+    return $("over").replaceChildren(box(drag.box, drag.free || drag.grip ? "chosen" : "ghost"), ...lines.map((line) => box(line, "guide")), ...(drag.drop ? [box(drag.drop.line, "drop")] : []));
+  }
+  const of = (index) => (index ? places.filter(({ mark }) => +mark === index) : [CARD]);
+  const node = model.nodes[chosen];
+  const own = of(chosen).map((place) => box(place, movable(node) ? "chosen" : ""));
+  if (own.length === 1 && movable(node)) own[0].append(...grips(node));
+  $("over").replaceChildren(...own, ...(near === undefined || near === chosen ? [] : of(near).map((place) => box(place, "near"))));
+}
+
+/** The squares that resize, on the sides an element grows towards. A text has as many lines as it needs. */
+function grips(node) {
+  const { x, y } = growth(model, node);
+  return (node.words ? ["x"] : ["x", "y", "xy"]).map((axis) => {
+    const grip = el("b");
+    grip.dataset.grip = axis;
+    if (axis.includes("x")) grip.style[x > 0 ? "right" : "left"] = "-6px";
+    if (axis.includes("y")) grip.style[y > 0 ? "bottom" : "top"] = "-6px";
+    return grip;
+  });
+}
+
+/** A point of the screen in pixels of the card, and how many of those a pixel of the screen is. */
+function onCard({ clientX, clientY }) {
+  const { left, top, width } = $("over").getBoundingClientRect();
+  const scale = 1200 / width;
+  return { x: (clientX - left) * scale, y: (clientY - top) * scale, scale };
 }
 
 /** The elements under a point of the card, the topmost first, and the card itself last. */
 function under({ clientX, clientY }) {
-  const { left, top, width } = $("over").getBoundingClientRect();
-  const x = ((clientX - left) / width) * 1200;
-  const y = ((clientY - top) / width) * 1200;
+  const { x, y } = onCard({ clientX, clientY });
   const found = places.filter((box) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height).map(({ mark }) => +mark);
   return [...new Set(found.reverse()), 0];
 }
 
 let clicked = { x: -99, y: -99 };
-$("over").addEventListener("pointermove", (event) => event.pointerType === "mouse" && outline(under(event)[0]));
+let drag; // what is being dragged on the card
+let dragged = false; // the click that ends a drag isn't one
+$("over").addEventListener("pointermove", (event) => {
+  if (drag) dragTo(event);
+  else if (event.pointerType === "mouse") outline(under(event)[0]);
+});
 $("over").addEventListener("pointerleave", () => outline());
 $("over").addEventListener("click", (event) => {
+  if (dragged) return;
   const found = under(event);
   const again = Math.hypot(event.clientX - clicked.x, event.clientY - clicked.y) < 6;
   clicked = { x: event.clientX, y: event.clientY };
   choose(again ? found[(found.indexOf(chosen) + 1) % found.length] : found[0]);
 });
 
+const boxOf = (node) => (node.tag === "body" ? CARD : places.find(({ mark }) => +mark === model.nodes.indexOf(node)));
+const movable = (node) => node.tag !== "body" && node.tag !== "hemog-wall";
+
+/** What moves when an element is dragged: not a photo that fills its box, nor a shade across it, but the box. */
+function mover(index) {
+  for (let node = model.nodes[index]; node; node = node.parent) {
+    const box = movable(node) && boxOf(node);
+    if (!box) return;
+    const frame = isFree(model, node) && boxOf(frameOf(model, node));
+    if (!frame || node.words) return node;
+    const spans = [box.width >= frame.width - 1, box.height >= frame.height - 1];
+    const bare = takes(node) && node !== model.nodes[chosen] && !model.nodes.some(({ parent }) => parent === node);
+    if (bare ? !spans.includes(true) : spans.includes(false)) return node;
+  }
+}
+
+$("over").addEventListener("pointerdown", (event) => {
+  dragged = false;
+  if (event.button || drag || !event.isPrimary) return;
+  const grip = event.target.dataset.grip;
+  // a finger scrolls the page, unless it is on what is chosen
+  if (event.pointerType !== "mouse" && !event.target.closest(".chosen")) return;
+  const found = under(event);
+  const node = grip ? model.nodes[chosen] : mover(found.includes(chosen) && chosen ? chosen : found[0]);
+  if (!node) return;
+  $("over").setPointerCapture(event.pointerId);
+  drag = { node, grip, from: onCard(event), model, start: boxOf(node), box: boxOf(node), frame: boxOf(frameOf(model, node)), free: isFree(model, node), text: model.text };
+  // what lines up with it: not what moves along, nor what is as large as the card
+  drag.others = model.nodes.filter((other) => other.parent && boxOf(other) && !within(other, node) && !within(node, other)).map(boxOf).filter(({ width, height }) => width < 1200 || height < 630);
+  drag.boxes = new Map(model.nodes.filter(boxOf).map((other) => [other, boxOf(other)]));
+});
+
+function dragTo(event) {
+  const at = onCard(event);
+  const by = { x: at.x - drag.from.x, y: at.y - drag.from.y };
+  if (!drag.moved) {
+    if (Math.hypot(by.x, by.y) < 4 * at.scale) return;
+    drag.moved = true;
+    choose(model.nodes.indexOf(drag.node), { scroll: false });
+  }
+  const { node, start, frame, others, grip, free } = drag;
+  // Alt lets it go anywhere
+  const reach = event.altKey ? 0 : 8 * at.scale;
+  if (grip) {
+    const size = {};
+    drag.box = { ...start };
+    drag.guides = {};
+    const grows = growth(drag.model, node);
+    for (const [axis, length] of [["x", "width"], ["y", "height"]]) {
+      if (!grip.includes(axis)) continue;
+      const edge = start[axis] + (grows[axis] > 0 ? start[length] : 0) + by[axis];
+      const pulled = reach ? snapEdge(axis, edge, others, reach) : { by: 0 };
+      size[length] = Math.max(8, Math.round(start[length] + grows[axis] * (by[axis] + pulled.by)));
+      drag.guides[axis] = pulled.at;
+      drag.box[length] = size[length];
+      if (grows[axis] < 0) drag.box[axis] = start[axis] + start[length] - size[length];
+    }
+    if (event.shiftKey && grip === "xy") {
+      size.height = drag.box.height = Math.round((size.width * start.height) / start.width);
+      if (grows.y < 0) drag.box.y = start.y + start.height - size.height;
+      drag.guides.y = undefined;
+    }
+    drag.text = resize(drag.model, node, start, frame, size);
+    preview(drag.text);
+  } else if (free) {
+    const moved = { ...start, x: start.x + by.x, y: start.y + by.y };
+    const { box, guides } = reach ? snap(moved, others, reach) : { box: moved };
+    Object.assign(drag, { box, guides, text: placeAt(drag.model, node, box, frame) });
+    preview(drag.text);
+  } else {
+    drag.box = { ...start, x: start.x + by.x, y: start.y + by.y };
+    drag.drop = dropAt(drag.model, node, at, drag.boxes);
+  }
+  outline();
+}
+
+/** Draws the large card alone, while something is still moving. */
+function preview(text) {
+  model = parse(text);
+  due.clear();
+  due.add(shown);
+  next();
+}
+
+/** Ends a drag, and keeps what it did or not. */
+function release(keep) {
+  if (!drag) return;
+  const done = drag;
+  drag = undefined;
+  dragged = Boolean(done.moved);
+  if (!done.moved) return;
+  model = done.model;
+  if (keep && done.drop) return moved(move(model, done.node, done.drop.target, done.drop.where));
+  if (keep && done.text !== model.text) return change(done.text);
+  outline();
+  drawAll();
+}
+$("over").addEventListener("pointerup", () => release(true));
+$("over").addEventListener("pointercancel", () => release(false));
+// a second drawing of the same photo isn't what a drag is for
+$("over").addEventListener("dragstart", (event) => event.preventDefault());
+
+/** Takes a text in which an element has another index, and stays on that element. */
+function moved({ text, index }) {
+  const inTree = $("tree").contains(document.activeElement);
+  places = []; // they are those of the old order
+  change(text);
+  choose(index, { scroll: false });
+  if (inTree) $("tree").querySelector(`[data-node="${index}"]`).focus();
+}
+
+/** Takes the chosen element out of the order, and leaves it where it is. A text on several lines keeps them. */
+function free() {
+  const node = model.nodes[chosen];
+  const box = boxOf(node);
+  const lines = box && node.words ? box.height / (box.size * parseFloat(now("line-height"))) : 1;
+  const size = (name) => (box && (now(name).endsWith("%") || (name === "width" && now(name) === "auto" && lines > 1.5)) ? { [name]: `${Math.ceil(box[name])}px` } : {});
+  const out = parse(changed(model, node, { position: "absolute", ...size("width"), ...size("height") }));
+  change(box ? placeAt(out, out.nodes[chosen], box, boxOf(frameOf(model, node))) : out.text);
+}
+
+/** Swaps the chosen element with the one before (-1) or after (1) it. */
+function step(by) {
+  const node = model.nodes[chosen];
+  const beside = model.nodes.filter(({ parent }) => parent === node.parent);
+  const target = beside[beside.indexOf(node) + by];
+  if (node.parent && target) moved(move(model, node, target, by < 0 ? "before" : "after"));
+}
+
+/** Another one of the chosen element; a free one a little to the side, or it would hide the first. */
+function copy() {
+  const node = model.nodes[chosen];
+  const box = boxOf(node);
+  const twin = duplicate(model, node);
+  if (twin.text === model.text) return;
+  if (box && isFree(model, node)) {
+    const now = parse(twin.text);
+    twin.text = nudge(now, now.nodes[twin.index], { x: 24, y: 24 }, box, boxOf(frameOf(model, node)));
+  }
+  moved(twin);
+}
+
+function drop() {
+  const node = model.nodes[chosen];
+  const parent = Math.max(0, model.nodes.indexOf(node.parent));
+  change(remove(model, node));
+  choose(parent, { scroll: false });
+  $("tree").querySelector(`[data-node="${parent}"]`).focus();
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") return release(false);
+  const on = document.activeElement;
+  if (drag || !chosen || document.querySelector("dialog[open]") || (on !== document.body && !on.closest("#tree"))) return;
+  const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] ?? [];
+  const node = model.nodes[chosen];
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "d") copy();
+  else if (event.ctrlKey || event.metaKey) return;
+  else if (["Delete", "Backspace"].includes(event.key)) drop();
+  else if (x === undefined) return;
+  else if (event.altKey || !isFree(model, node)) step(x || y);
+  else if (boxOf(node)) {
+    const far = event.shiftKey ? 10 : 1;
+    change(nudge(model, node, { x: x * far, y: y * far }, boxOf(node), boxOf(frameOf(model, node))), `nudge ${chosen}`);
+  }
+  event.preventDefault();
+});
+
 function listLayers() {
   const rows = model.nodes.map((node, i) => {
     const { label, detail } = describe(node);
-    const button = el("button", { type: "button" }, label, el("span", {}, detail));
+    const grip = el("i", { className: "grip" });
+    const button = el("button", { type: "button" }, el("em", {}, label), el("span", {}, detail), ...(movable(node) ? [grip] : []));
     button.dataset.node = i;
     button.setAttribute("aria-pressed", i === chosen);
     button.style.paddingLeft = `${0.5 + node.depth * 0.75}rem`;
@@ -265,9 +466,63 @@ function listLayers() {
   $("tree").replaceChildren(...rows);
   if (focused) $("tree").querySelector(`[data-node="${focused}"]`)?.focus();
 }
+let row; // what is being dragged in the list
+$("tree").addEventListener("pointerdown", (event) => {
+  dragged = false;
+  const button = event.target.closest("button");
+  // a finger scrolls the list, unless it is on the dots
+  if (event.button || !button || !movable(model.nodes[button.dataset.node]) || (event.pointerType !== "mouse" && !event.target.closest(".grip"))) return;
+  row = { node: model.nodes[button.dataset.node], y: event.clientY };
+  if (event.pointerType !== "mouse") event.target.setPointerCapture(event.pointerId);
+});
+addEventListener("pointermove", (event) => {
+  if (!row || (!row.moved && Math.abs(event.clientY - row.y) < 5)) return;
+  row.moved = true;
+  $("tree").classList.add("sorting");
+  $("tree").querySelector(`[data-node="${model.nodes.indexOf(row.node)}"]`).classList.add("moving");
+  row.to = undefined;
+  const button = document.elementFromPoint(event.clientX, event.clientY)?.closest("#tree button");
+  if (button) {
+    const target = model.nodes[button.dataset.node];
+    const { top, height } = button.getBoundingClientRect();
+    const part = (event.clientY - top) / height;
+    const inside = canMove(row.node, target, "inside");
+    const where = target.tag === "body" || (inside && part > 0.3 && part < 0.7) ? "inside" : part < 0.5 ? "before" : "after";
+    if (canMove(row.node, target, where)) row.to = { target, where };
+  }
+  for (const other of $("tree").querySelectorAll("button")) delete other.dataset.drop;
+  if (!row.to) return;
+  const { target, where } = row.to;
+  // after an element is after all there is in it
+  const last = where === "after" ? model.nodes.findLastIndex((node) => within(node, target)) : model.nodes.indexOf(target);
+  const line = $("tree").querySelector(`[data-node="${last}"]`);
+  line.dataset.drop = where;
+  line.style.setProperty("--in", `${0.5 + target.depth * 0.75}rem`);
+});
+function letGo(keep) {
+  if (!row) return;
+  const { node, to, moved: done } = row;
+  row = undefined;
+  dragged = Boolean(done);
+  $("tree").classList.remove("sorting");
+  $("tree").querySelector(".moving")?.classList.remove("moving");
+  for (const other of $("tree").querySelectorAll("button")) delete other.dataset.drop;
+  if (!keep || !to) return;
+  const put = move(model, node, to.target, to.where);
+  const [was, frame] = [frameOf(model, node), frameOf(model, { parent: to.where === "inside" ? to.target : to.target.parent })];
+  // what is placed freely stays where it is seen, also in another box
+  if (isFree(model, node) && frame !== was && boxOf(node) && boxOf(frame)) {
+    const now = parse(put.text);
+    put.text = placeAt(now, now.nodes[put.index], boxOf(node), boxOf(frame));
+  }
+  moved(put);
+}
+addEventListener("pointerup", () => letGo(true));
+addEventListener("pointercancel", () => letGo(false));
+addEventListener("keydown", (event) => event.key === "Escape" && letGo(false));
 $("tree").addEventListener("click", (event) => {
   const button = event.target.closest("button");
-  if (button) choose(+button.dataset.node);
+  if (button && !dragged) choose(+button.dataset.node);
 });
 
 $("add").append(...Object.entries(PIECES).map(([value, { label }]) => el("option", { value }, label)));
@@ -285,12 +540,7 @@ $("add").addEventListener("change", () => {
 
 /** Sets properties of the chosen element, one after the other. A value of null takes it away. */
 function apply(pairs) {
-  let text = model.text;
-  for (const [name, value] of Object.entries(pairs)) {
-    const now = parse(text);
-    text = value === null ? unset(now, now.nodes[chosen], name) : set(now, now.nodes[chosen], name, value);
-  }
-  change(text, `${chosen} ${Object.keys(pairs)}`);
+  change(changed(model, model.nodes[chosen], pairs), `${chosen} ${Object.keys(pairs)}`);
 }
 
 const now = (name) => valueOf(model, model.nodes[chosen], name);
@@ -316,13 +566,13 @@ function range(label, name, { min, max, step = 1, unit = "px", start = min, empt
   return field("", el("span", { className: "pair" }, label, out), input);
 }
 
-/** Buttons of which one is on. `options` are label and the properties it sets. */
+/** Buttons of which one is on. `options` are label and the properties it sets, or what it does. */
 function choice(label, options) {
   const buttons = options.map(([text, pairs, on]) => {
     const button = el("button", { type: "button" }, text);
     button.dataset.control = `${label} ${text}`;
     button.setAttribute("aria-pressed", on);
-    button.addEventListener("click", () => apply(pairs));
+    button.addEventListener("click", () => (typeof pairs === "function" ? pairs() : apply(pairs)));
     return button;
   });
   return group(label, el("div", { className: "seg" }, ...buttons));
@@ -418,7 +668,7 @@ function controls(node) {
   const image = node.tag === "img";
   const flex = now("display") === "flex";
   const column = now("flex-direction") === "column";
-  const free = now("position") === "absolute";
+  const loose = isFree(model, node);
   const out = [];
   if (image) out.push(set_("Picture", ...dots()));
   if (text) {
@@ -465,11 +715,11 @@ function controls(node) {
       "Size and place",
       el("div", { className: "sides" }, length("Width", now("width"), (put) => apply({ width: put }), { percent: true }), length("Height", now("height"), (put) => apply({ height: put }), { percent: true })),
       ...(text ? [] : [range("Round corners", "border-radius", { min: 0, max: image && now("border-radius").endsWith("%") ? 50 : 100, unit: now("border-radius").endsWith("%") ? "%" : "px" })]),
-      choice("Place", [["In order", { position: "static" }, !free], ["Anywhere", { position: "absolute" }, free]]),
+      choice("Place", [["In order", { position: "static" }, !loose], ["Anywhere", free, loose]]),
       el(
         "div",
         { className: "sides" },
-        ...(free
+        ...(loose
           ? ["Top", "Right", "Bottom", "Left"].map((side) => length(`From ${side.toLowerCase()}`, now(side.toLowerCase()) || "auto", (put) => apply({ [side.toLowerCase()]: put })))
           : [edge("Space above", 0), edge("Space below", 2)]),
       ),
@@ -494,16 +744,15 @@ function listControls() {
   const { label } = describe(node);
   const top = el("div", { className: "what" }, el("h2", {}, label));
   if (chosen) {
-    const button = el("button", { type: "button" }, "Remove");
-    button.dataset.control = "remove";
-    button.addEventListener("click", () => {
-      const parent = Math.max(0, model.nodes.indexOf(node.parent));
-      const text = remove(model, node);
-      change(text);
-      choose(parent, { scroll: false });
-      $("tree").querySelector(`[data-node="${parent}"]`).focus();
-    });
-    top.append(button);
+    const button = (label, title, act) => {
+      const button = el("button", { type: "button", title }, label);
+      button.dataset.control = title;
+      button.setAttribute("aria-label", title);
+      button.addEventListener("click", act);
+      return button;
+    };
+    const wall = node.tag === "hemog-wall";
+    top.append(el("div", { className: "acts" }, ...(wall ? [] : [button("↑", "Move up", () => step(-1)), button("↓", "Move down", () => step(1)), button("Duplicate", "Duplicate", copy)]), button("Remove", "Remove", drop)));
   }
   const control = active?.dataset.control;
   $("design").dataset.node = chosen;
@@ -624,7 +873,7 @@ document.addEventListener("keydown", (event) => {
     $("save").click();
   }
   // what is typed in the content has the browser's own undo
-  if (!["z", "y"].includes(letter) || document.activeElement?.closest("#content") || document.querySelector("dialog[open]")) return;
+  if (drag || !["z", "y"].includes(letter) || document.activeElement?.closest("#content") || document.querySelector("dialog[open]")) return;
   event.preventDefault();
   document.activeElement?.closest("#design")?.querySelector(":focus")?.blur();
   if (letter === "y" || event.shiftKey) travel(future, past);
