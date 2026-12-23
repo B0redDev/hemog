@@ -4,9 +4,10 @@
 
 ![A card titled “The best trips of the year” beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
 
-Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors.
+Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors. Or [design your own card](#templates) in HTML and CSS.
 
 - **Fast.** Twelve full HD photos become a card in 57 ms on four threads. [See the numbers](#speed).
+- **Yours.** A card is an HTML and CSS file, with a live preview drawn by the real engine.
 - **Works where your site does.** WordPress, EmDash, Astro, Django, or plain PHP, Python and JavaScript, Cloudflare Workers included.
 - **Nothing to run or pay for.** No headless browser, no external service, no account.
 - **One engine everywhere.** It is written in [Blood](https://github.com/anomalyco/blood) and runs as a native program or as WebAssembly, so the same card looks the same on every platform.
@@ -31,11 +32,76 @@ Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, f
 
 Python (3.10+) and PHP (8.1+) run the native engine, which needs [Linux x86-64](#limits). The npm package runs WebAssembly in Node 20+ and Cloudflare Workers, and the WordPress plugin runs it in your browser.
 
+## Templates
+
+| `cover.html` | `article.html` |
+|---|---|
+| ![The title in large letters over a photo of a balloon above palm trees](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/cover.jpg) | ![The title, author and date on the left, a photo on the right](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/article.jpg) |
+
+A template is HTML and CSS, with names in double braces where your content goes:
+
+```html
+<style>
+  body { display: flex; align-items: center; gap: 56px; padding: 72px; background: var(--background) }
+  img { width: 340px; height: 340px; border-radius: 50% }
+  .text { flex: 1 }
+  h1 { font-size: 72px; line-height: 1.1; line-clamp: 3; --min-font-size: 44px }
+  p { margin: 20px 0 0; font-size: 30px; color: var(--accent) }
+</style>
+{{#cover}}<img src="{{cover}}">{{/cover}}
+<div class="text">
+  <h1>{{title}}</h1>
+  {{#author}}<p>{{author}}</p>{{/author}}
+</div>
+```
+
+See it while you write, redrawn at every save:
+
+```sh
+npx hemog preview card.html
+```
+
+Start from [`cover.html`, `article.html` or `wall.html`](https://github.com/B0redDev/hemog/tree/main/js/templates). Then:
+
+| | |
+|---|---|
+| WordPress | Paste it in **Settings → hemog**, which has its own live preview with your posts |
+| EmDash | `hemog({ template: "src/card.html" })` |
+| Astro | `import template from "../card.html?raw"`, then `card(() => ({ template, title, items, data }))` |
+| Django | `HEMOG = {"template": BASE_DIR / "card.html"}`, and `{% og_image post.title items author=post.author %}` |
+| Python | `render(html, title, items, data={"author": "Ada"})` |
+| JavaScript | `await render(html, { title, items, data: { author: "Ada" } })` |
+| PHP | `Hemog::render($html, $title, $items, ['author' => 'Ada'])` |
+
+It is a small part of HTML and CSS on purpose, and it comes out very close to what a browser shows. Anything outside it is an error that names the culprit, so a card never comes out quietly wrong.
+
+### Names
+
+- `{{title}}`, and `{{cover}}`, the first photo that can be read.
+- `{{#items}}…{{/items}}` repeats for every item, with its `{{title}}`, `{{badge}}` and `{{photo}}`. `{{items.0.photo}}` picks one.
+- `{{logo}}` and `{{backdrop}}`, from the brand.
+- Everything you pass in `data`. Bytes there are images: `<img src="{{avatar}}">`. PHP wraps them in `new Image($bytes)`; Django's tag takes only text.
+- WordPress adds `site`, and for posts `author`, `date`, `category` and `excerpt`. EmDash adds `site`, and for entries `author` and `date`. Django adds `site` when `HEMOG` has it.
+
+`{{#name}}…{{/name}}` also shows its inside only when there is a value, and `{{^name}}…{{/name}}` only when there isn't. What a name holds is always text, never HTML.
+
+### HTML and CSS
+
+- **Elements:** `div`, `section`, `article`, `header`, `footer`, `main`, `p`, `h1` to `h6`, `img`, and `<hemog-wall>`, the tilted wall of the items' photos (`shape="landscape"` for videos). None has margins, and only headings are bold. Text can't mix styles inside a line: there is no `span`.
+- **Layout:** `display` (`block`, `flex`), `flex-direction`, `justify-content`, `align-items`, `gap`, `flex` (a number), `width`, `height`, `padding`, `margin`, `position` (`relative`, `absolute`), `top`, `right`, `bottom`, `left`, `inset`, `overflow`.
+- **Looks:** `background` (a color or a `linear-gradient`), `border-radius`, `color`.
+- **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, long text shrinks down to that size before it is cut.
+- **Selectors:** tags, `.classes`, `#ids`, combined, nested with a space or `>`, in lists.
+- **Units:** `px`, and `%` for `width`, `height` and `border-radius`.
+- **Colors:** `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgba()`, `white`, `black`, `transparent`, and the brand's `var(--background)`, `var(--text)` and `var(--accent)`.
+
+Later elements go over earlier ones. An `img` fills its box, cropped, and names don't work inside `<style>`: use a `style` attribute.
+
 ## WordPress
 
 1. Download [hemog-wordpress.zip](https://github.com/B0redDev/hemog/releases/latest/download/hemog-wordpress.zip).
 2. Upload it in **Plugins → Add New → Upload Plugin** and activate it.
-3. Choose your colors in **Settings → hemog**. The logo is your theme's Site Logo.
+3. Choose your colors in **Settings → hemog**, or write [your own template](#templates). The logo is your theme's Site Logo.
 
 | Page | Image |
 |---|---|
@@ -159,11 +225,11 @@ The server must allow `proc_open`. `hemog-install` downloads the engine and chec
 
 ## Options
 
-Python, JavaScript and PHP take the same ones:
+`wall()` and `render()` take the same ones in Python, JavaScript and PHP:
 
 | Option | Default | |
 |---|---|---|
-| `shape` | `"portrait"` | `"landscape"` draws 16:9 boxes, for videos |
+| `shape` | `"portrait"` | Only `wall()`: `"landscape"` draws 16:9 boxes, for videos |
 | `quality` | `85` | JPEG quality, 1 to 100 |
 | `threads` | `4` | Python and PHP only |
 | `timeout` | `10` | Seconds; Python and PHP only |
@@ -176,6 +242,7 @@ The **brand** is what makes the cards yours. Every part is optional:
 | `text` | `#f5f5f5` | |
 | `accent` | `#d90429` | The badges |
 | `font` | Geist Bold | A static TrueType font, ideally bold |
+| `font_regular` | Geist, or `font` | The regular weight, for templates. `fontRegular` in JavaScript and PHP |
 | `logo` | | SVG, PNG, WebP or JPEG, drawn up to 520×64 |
 | `backdrop` | | An image behind everything, 1200×630 |
 
@@ -199,11 +266,21 @@ Twelve new photos to a finished JPEG, against [Takumi](https://github.com/kane50
 
 WebAssembly has one thread, and was measured in Node 26.
 
-Takumi lays out any HTML and CSS; hemog draws one design. These are photos neither has seen before: when the same ones come back, Takumi reuses the decoded pixels and can beat hemog on one thread. Run it yourself with `uv run --group bench python bench/bench.py`.
+And a template with a title and one round photo, new each time:
+
+| Photo | takumi-py | hemog, 1 thread |
+|---|---|---|
+| none | 13 ms | 4 ms |
+| 800×450 | 17 ms | 8 ms |
+| 1920×1080 | 23 ms | 13 ms |
+| 3840×2160 | 53 ms | 45 ms |
+
+hemog's times include starting its process. Takumi lays out far more HTML and CSS, and when the same photos come back it reuses the decoded pixels and can beat hemog on one thread. Run them yourself with `uv run --group bench python bench/bench.py` and `bench/template.py`.
 
 ## Limits
 
-- One design, the wall, and JPEG output only.
+- Cards are 1200×630 JPEGs.
+- Photos over 32 megapixels are left out.
 - Fonts must be static TrueType (`.ttf`). No kerning, ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped.
 - SVG logos can't use `<text>`, masks, clip paths or radial gradients.
 - The native engine needs Linux x86-64 with AVX2 and glibc 2.34 or later, so not Alpine. The macOS arm64 build is untested.
@@ -228,7 +305,7 @@ wordpress/build.sh                           # packs dist/hemog-wordpress.zip, a
 wp eval-file wordpress/tests.php             # on a throwaway site with the plugin active
 ```
 
-`engine/` is the Blood program: it turns a frame of length-prefixed parts (`engine/card.blood`) into a JPEG, in parallel from `main.blood` and on one thread from `wasm.blood`. `python/`, `js/`, `php/` and `wordpress/` are thin wrappers around it.
+`engine/` is the Blood program: it turns a frame of length-prefixed parts (`engine/card.blood`) into a JPEG, in parallel from `main.blood` and on one thread from `wasm.blood`. A template goes through `html.blood`, `css.blood`, `layout.blood` and `template.blood`. `python/`, `js/`, `php/` and `wordpress/` are thin wrappers around it.
 
 ## License
 

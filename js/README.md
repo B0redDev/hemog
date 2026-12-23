@@ -29,6 +29,34 @@ import { wall } from "hemog";
 const { jpeg, complete } = await wall("Latest reviews", [{ photo: bytes, title: "Stage Tour", badge: 7.5 }]);
 ```
 
+## Your own design
+
+`render` draws a card from HTML and CSS, the text itself rather than a path:
+
+```js
+import { render } from "hemog";
+
+const template = `<style>
+  body { display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; padding: 64px; background: var(--background) }
+  h1 { font-size: 72px; line-clamp: 3; --min-font-size: 44px; color: var(--text) }
+  p { font-size: 30px; color: var(--accent) }
+</style>
+<h1>{{title}}</h1>
+{{#author}}<p>{{author}}</p>{{/author}}`;
+
+const { jpeg } = await render(template, { title: "Hello", data: { author: "Ada Lovelace" } });
+```
+
+Templates take a small part of HTML and CSS, and anything outside it is an error that names it. To write one, with the card redrawn at every save and the whole list of what it can use:
+
+```sh
+npx hemog preview card.html   # --port 4400
+```
+
+In Astro, return `template` (the text: `import template from "../card.html?raw"`) and `data` from `card`; images in `data` can be imported ones, URLs or bytes. In EmDash, `hemog({ template: "src/card.html" })` takes a path, and the template sees `{{site}}`, `{{date}}`, `{{author}}` and `{{entry}}`.
+
+`brand.font` is the bold font and `brand.fontRegular` the one of a template's regular text.
+
 Experimental: Blood is pre-alpha. Brands, limits, speed and the Python package are in the [main README](https://github.com/B0redDev/hemog#readme).
 
 MIT. The bundled Geist font is under the SIL Open Font License (`dist/Geist-OFL.txt`).
