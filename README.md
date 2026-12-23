@@ -346,7 +346,7 @@ export async function GET({ params }) {
 }
 ```
 
-To draw on demand instead, the deployed server needs those files too: `card.html`, `card.json`, the fonts and the photos.
+**TanStack Start** spoils the images that a route draws while it prerenders ([its issue](https://github.com/TanStack/router/issues/8746)), so a script draws them first. Its build becomes `"build": "node cards.js && vite build"`, and a page has ``head: ({ params }) => ({ meta: [{ property: "og:image", content: `https://example.com/og/${params.slug}.jpg` }] })``.
 
 ```js
 // cards.js
