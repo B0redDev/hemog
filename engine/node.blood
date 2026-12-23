@@ -1,0 +1,99 @@
+namespace hemog
+
+// What the stages of a template hand each other: html.blood makes a Doc, css.blood a Style for each
+// of its nodes, layout.blood a Spot for each of them, and template.blood paints those.
+
+const MAX_NODES: u64 = 2000
+const MAX_DEPTH: u64 = 64
+
+/// An element, or a piece of text: then `tag` is empty and `text` is what it says.
+pub struct Node {
+    pub tag: str = ""
+    pub id: str = ""
+    pub classes: Vec<str> = []
+    /// The `style` attribute as written.
+    pub style: str = ""
+    /// Of an `img`: "photo:N", "image:N", "logo", "backdrop", or empty for an image that isn't there.
+    pub src: str = ""
+    /// Of a `hemog-wall`: "portrait" or "landscape".
+    pub shape: str = ""
+    pub text: str = ""
+    /// The index of the parent. The root is its own.
+    pub parent: u64 = 0
+    pub children: Vec<u64> = []
+}
+
+/// Nodes in document order: a parent always precedes its children, and node 0 is the `body`.
+pub struct Doc { pub nodes: Vec<Node>, pub css: str }
+
+/// A percentage is a fraction: 50% is 0.5.
+@derive(Copy)
+pub enum Length { Auto, Px(f64), Part(f64) }
+
+@derive(Copy, Eq)
+pub enum Align { Start, Center, End, Stretch, Between }
+
+/// A color of a gradient, `at` a fraction of its length.
+@derive(Copy)
+pub struct Stop { pub at: f64 = 0.0, pub color: u32 = 0 }
+
+const MAX_STOPS: u64 = 8
+
+/// Colors along (dx, dy). Towards a corner, those are signs and the direction depends on the box. No stops, no gradient.
+@derive(Copy)
+pub struct Gradient {
+    pub dx: f64 = 0.0
+    pub dy: f64 = 1.0
+    pub corner: bool = false
+    pub count: u64 = 0
+    pub stops: [Stop; 8] = [Stop {}; 8]
+}
+
+/// The computed values of a node. Sides are top, right, bottom, left. Colors are packed 0xAABBGGRR, not premultiplied.
+@derive(Copy)
+pub struct Style {
+    pub flex: bool = false
+    pub column: bool = false
+    pub justify: Align = Align.Start
+    pub align: Align = Align.Stretch
+    pub gap: f64 = 0.0
+    pub grow: f64 = 0.0
+    pub width: Length = Length.Auto
+    pub height: Length = Length.Auto
+    pub padding: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    pub margin: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    pub background: u32 = 0
+    pub gradient: Gradient = Gradient {}
+    pub radius: Length = Length.Auto
+    /// `overflow: hidden`
+    pub clip: bool = false
+    pub absolute: bool = false
+    /// `position: relative` or `absolute`: what is absolute inside is placed from this box.
+    pub anchor: bool = false
+    pub inset: [Length; 4] = [Length.Auto; 4]
+    // from here to upper, inherited
+    pub color: u32 = 0xffffffff
+    pub font_size: f64 = 32.0
+    pub line_height: f64 = 1.2
+    pub text_align: Align = Align.Start
+    pub bold: bool = false
+    pub upper: bool = false
+    /// 0 is no limit.
+    pub max_lines: u64 = 0
+    /// Text with `max_lines` shrinks down to this before it is cut. 0 is never.
+    pub min_font_size: f64 = 0.0
+}
+
+/// Where a node ended up, in card pixels, and the lines of its text at the size that fits.
+pub struct Spot {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+    pub lines: Vec<str> = []
+    pub size: f64 = 0.0
+}
+
+/// The natural size of an image, 0 × 0 when there is none.
+@derive(Copy)
+pub struct Size { pub w: f64 = 0.0, pub h: f64 = 0.0 }

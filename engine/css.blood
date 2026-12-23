@@ -1,0 +1,393 @@
+namespace hemog
+
+/// The brand's colors, which CSS sees as var(--background), var(--text) and var(--accent).
+@derive(Copy)
+pub struct Palette { pub background: u32, pub text: u32, pub accent: u32 }
+
+priv struct Declaration { name: str, value: str }
+
+/// One step of a selector: `p.big#top`. `child` is for `>`: the element itself is right inside the step before.
+priv struct Compound { tag: str = "", id: str = "", classes: Vec<str> = [], child: bool = false }
+
+priv struct Rule { steps: Vec<Compound>, rank: u64, body: Vec<Declaration> }
+
+const MAX_STEPS: u64 = 6
+
+/// Splits at the commas that aren't inside parentheses.
+priv fn arguments(value: str) -> Vec<str> {
+    let d: [u8] = value
+    let out: Vec<str> = []
+    let depth: u64 = 0
+    let from: u64 = 0
+    for i in 0..d.len() {
+        if d[i] == '(' { depth += 1 }
+        if d[i] == ')' { depth = depth.saturating_sub(1) }
+        if d[i] == ',' && depth == 0 {
+            out.push(value[from..i].trim())
+            from = i + 1
+        }
+    }
+    out.push(value[from..].trim())
+    out
+}
+
+/// The inside of `name(…)`.
+priv fn inside(value: str, name: str) -> Option<str> {
+    if value.starts_with(name) && value.ends_with(")") { .Some(value[name.len()..value.len() - 1].trim()) } else { .None }
+}
+
+priv fn number(name: str, value: str, low: f64, high: f64) -> f64 fails { BadInput } {
+    let n = std.num.parse_f64(value) ?? std.f64.NAN
+    if !(n >= low && n <= high) { fail BadInput { reason: "$name: $value should be a number from ${low.to_i64()} to ${high.to_i64()}" } }
+    n
+}
+
+priv fn paint(name: str, value: str, palette: Palette) -> u32 fails { BadInput } {
+    match value {
+        "transparent" => return 0,
+        "white" => return 0xffffffff,
+        "black" => return 0xff000000,
+        "var(--background)" => return palette.background,
+        "var(--text)" => return palette.text,
+        "var(--accent)" => return palette.accent,
+        _ => {}
+    }
+    let d: [u8] = value
+    if inside(value, "rgba(") is .Some(list) {
+        let v = arguments(list)
+        if v.len() == 4 {
+            let out: u32 = (number(name, v[3], 0.0, 1.0)? * 255.0).round().to_u32() << 24
+            for i in 0..3u64 { out = out | (number(name, v[i], 0.0, 255.0)?.round().to_u32() << (i.to_u32() * 8)) }
+            return out
+        }
+    } else if value.is_ascii() && value.starts_with("#") {
+        try {
+            if d.len() == 9 {
+                let alpha = std.num.parse_u64_radix(value[7..9], 16)?.to_u32()
+                return (color(value[0..7])? & 0xffffff) | (alpha << 24)
+            }
+            if d.len() == 4 {
+                let (r, g, b): (view str, view str, view str) = (value[1..2], value[2..3], value[3..4])
+                return color("#$r$r$g$g$b$b")?
+            }
+            return color(value)?
+        } catch { _ => {} }
+    }
+    fail BadInput { reason: "$name: $value is not a color: write #rrggbb, rgba(0, 0, 0, 0.5), white, black or var(--accent)" }
+}
+
+priv fn pixels(name: str, value: str, low: f64) -> f64 fails { BadInput } {
+    if value == "0" { return 0.0 }
+    let .Some(digits) = (try value.strip_suffix("px")).ok() else {
+        fail BadInput { reason: "$name: $value should be in px, such as 24px" }
+    }
+    number(name, digits, low, 4000.0)?
+}
+
+priv fn length(name: str, value: str) -> Length fails { BadInput } {
+    if value == "auto" { return .Auto }
+    if (try value.strip_suffix("%")).ok() is .Some(digits) { return .Part(number(name, digits, 0.0, 1000.0)? / 100.0) }
+    .Px(pixels(name, value, 0.0)?)
+}
+
+/// One to four lengths, as `padding` has them.
+priv fn four(name: str, value: str, low: f64) -> [f64; 4] fails { BadInput } {
+    let v: Vec<f64> = []
+    for part in value.split_whitespace() { v.push(pixels(name, part, low)?) }
+    match v.len() {
+        1 => [v[0], v[0], v[0], v[0]],
+        2 => [v[0], v[1], v[0], v[1]],
+        3 => [v[0], v[1], v[2], v[1]],
+        4 => [v[0], v[1], v[2], v[3]],
+        _ => fail BadInput { reason: "$name takes one to four lengths" },
+    }
+}
+
+priv fn offset(name: str, value: str) -> Length fails { BadInput } {
+    if value == "auto" { .Auto } else { .Px(pixels(name, value, -4000.0)?) }
+}
+
+priv fn placed(name: str, value: str) -> Align fails { BadInput } {
+    match value {
+        "flex-start" | "start" | "left" => .Start,
+        "center" => .Center,
+        "flex-end" | "end" | "right" => .End,
+        "stretch" if name == "align-items" => .Stretch,
+        "space-between" if name == "justify-content" => .Between,
+        _ => fail BadInput { reason: "unsupported value: $name: $value" },
+    }
+}
+
+/// Reads `to top right`, `45deg`; None when it's already a color.
+priv fn heading(first: str) -> Option<(f64, f64, bool)> fails { BadInput } {
+    if (try first.strip_suffix("deg")).ok() is .Some(digits) {
+        let turn = number("linear-gradient", digits, -360.0, 360.0)? * std.f64.PI / 180.0
+        return .Some((turn.sin(), 0.0 - turn.cos(), false))
+    }
+    if !first.starts_with("to ") { return .None }
+    let (dx, dy): (f64, f64) = (0.0, 0.0)
+    for side in first[3..].split_whitespace() {
+        match side {
+            "left" => dx = -1.0,
+            "right" => dx = 1.0,
+            "top" => dy = -1.0,
+            "bottom" => dy = 1.0,
+            _ => fail BadInput { reason: "linear-gradient: $first is not a direction, such as to top or 45deg" },
+        }
+    }
+    .Some((dx, dy, dx != 0.0 && dy != 0.0))
+}
+
+priv fn gradient_of(list: str, palette: Palette) -> Gradient fails { BadInput } {
+    let args = arguments(list)
+    let g = Gradient {}
+    let from: u64 = 0
+    if heading(args[0])? is .Some(way) {
+        g.dx = way.0
+        g.dy = way.1
+        g.corner = way.2
+        from = 1
+    }
+    let n = args.len() - from
+    if n < 2 || n > MAX_STOPS { fail BadInput { reason: "linear-gradient takes 2 to $MAX_STOPS colors" } }
+    let places: [f64; 8] = [-1.0; 8]
+    for i in 0..n {
+        let whole: view str = args[from + i]
+        let shade = whole.clone()
+        if whole.ends_with("%") {
+            let space = (try whole.rfind(" ")).ok() ?? 0
+            places[i] = number("linear-gradient", whole[space..whole.len() - 1].trim(), 0.0, 100.0)? / 100.0
+            shade = whole[..space].trim()
+        }
+        g.stops[i].color = paint("linear-gradient", shade, palette)?
+    }
+    if places[0] < 0.0 { places[0] = 0.0 }
+    if places[n - 1] < 0.0 { places[n - 1] = 1.0 }
+    let i: u64 = 0
+    while i < n {
+        if places[i] < 0.0 {
+            // spread evenly between the neighbours that say where they are
+            let next = i
+            while places[next] < 0.0 { next += 1 }
+            let part = (places[next] - places[i - 1]) / (next - i + 1).to_f64()
+            places[i] = places[i - 1] + part
+        }
+        if i > 0 { places[i] = std.f64.max(places[i], places[i - 1]) }
+        g.stops[i].at = places[i]
+        i += 1
+    }
+    g.count = n
+    g
+}
+
+priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadInput } {
+    let (name, value): (view str, view str) = (d.name, d.value)
+    match name {
+        "display" if value == "flex" => s.flex = true,
+        "display" if value == "block" => s.flex = false,
+        "flex-direction" if value == "row" => s.column = false,
+        "flex-direction" if value == "column" => s.column = true,
+        "position" if value == "static" || value == "relative" || value == "absolute" => {
+            s.absolute = value == "absolute"
+            s.anchor = value != "static"
+        }
+        "overflow" if value == "hidden" || value == "visible" => s.clip = value == "hidden",
+        "text-transform" if value == "uppercase" || value == "none" => s.upper = value == "uppercase",
+        "font-weight" if value == "400" || value == "normal" => s.bold = false,
+        "font-weight" if value == "700" || value == "bold" => s.bold = true,
+        "font-weight" => fail BadInput { reason: "font-weight: $value: a card has 400 and 700, regular and bold" },
+        "display" | "flex-direction" | "position" | "overflow" | "text-transform" => fail BadInput { reason: "unsupported value: $name: $value" },
+        "justify-content" => s.justify = placed(name, value)?,
+        "align-items" => s.align = placed(name, value)?,
+        "text-align" => s.text_align = placed(name, value)?,
+        "gap" => s.gap = pixels(name, value, 0.0)?,
+        "flex" => s.grow = number(name, value, 0.0, 1000.0)?,
+        "width" => s.width = length(name, value)?,
+        "height" => s.height = length(name, value)?,
+        "padding" => s.padding = four(name, value, 0.0)?,
+        "margin" => s.margin = four(name, value, -4000.0)?,
+        "inset" => {
+            let v = four(name, value, -4000.0)?
+            for i in 0..4u64 { s.inset[i] = .Px(v[i]) }
+        }
+        "top" => s.inset[0] = offset(name, value)?,
+        "right" => s.inset[1] = offset(name, value)?,
+        "bottom" => s.inset[2] = offset(name, value)?,
+        "left" => s.inset[3] = offset(name, value)?,
+        "background" if inside(value, "linear-gradient(") is .Some(_) => {
+            s.gradient = gradient_of(inside(value, "linear-gradient(") ?? "", palette)?
+            s.background = 0
+        }
+        "background" | "background-color" => {
+            s.background = paint(name, value, palette)?
+            if name == "background" { s.gradient = Gradient {} }
+        }
+        "border-radius" => s.radius = length(name, value)?,
+        "color" => s.color = paint(name, value, palette)?,
+        "font-size" => s.font_size = std.f64.max(1.0, std.f64.min(pixels(name, value, 1.0)?, 1000.0).round()),
+        "line-height" => s.line_height = number(name, value, 0.0, 10.0)?,
+        "line-clamp" => s.max_lines = number(name, value, 1.0, 100.0)?.to_u64(),
+        "--min-font-size" => s.min_font_size = pixels(name, value, 1.0)?.round(),
+        "font-family" | "font-style" => fail BadInput { reason: "$name: a card has one font, the brand's" },
+        _ => fail BadInput { reason: "unsupported CSS property: $name" },
+    }
+}
+
+priv fn declarations(css: str) -> Vec<Declaration> fails { BadInput } {
+    let out: Vec<Declaration> = []
+    for line in css.split(";") {
+        let whole = line.trim()
+        if whole.is_empty() { continue }
+        let .Some(colon) = (try whole.find(":")).ok() else { fail BadInput { reason: "in the CSS, \"$whole\" is not a property: value pair" } }
+        out.push(Declaration {
+            name: whole[..colon].trim().ascii_lower_str(),
+            value: spaced(whole[colon + 1..]).ascii_lower_str(),
+        })
+    }
+    out
+}
+
+priv fn uncommented(css: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    let end = css.len()
+    while at < end {
+        let open = std.bytes.find(css, at, end, b"/*")
+        out.push(css[at..open])
+        at = std.num.min<u64>(std.bytes.find(css, open, end, b"*/") + 2, end)
+    }
+    out
+}
+
+/// Reads a selector, with its specificity.
+priv fn selector(source: str) -> (Vec<Compound>, u64) fails { BadInput } {
+    let steps: Vec<Compound> = []
+    let rank: u64 = 0
+    let child = false
+    let good = true
+    for word in source.replace(">", " > ").split_whitespace() {
+        if word == ">" {
+            good = good && !child && steps.len() > 0
+            child = true
+            continue
+        }
+        let d: [u8] = word
+        let start = name_end(d, 0)
+        let step = Compound { tag: std.text.lower(word[..start]), child }
+        if start > 0 { rank += 1 }
+        let at = start
+        while at < d.len() {
+            let stop = name_end(d, at + 1)
+            if (d[at] != '.' && d[at] != '#') || stop == at + 1 {
+                good = false
+                break
+            }
+            let name = word[at + 1..stop].clone()
+            if d[at] == '.' {
+                step.classes.push(move name)
+                rank += 100
+            } else {
+                step.id = move name
+                rank += 10_000
+            }
+            at = stop
+        }
+        steps.push(move step)
+        child = false
+    }
+    if !good || child || steps.len() == 0 || steps.len() > MAX_STEPS {
+        fail BadInput { reason: "unsupported selector: \"$source\" (tags, .classes and #ids, with spaces or > between them)" }
+    }
+    (move steps, rank)
+}
+
+priv fn rules(source: str) -> Vec<Rule> fails { BadInput } {
+    let css = uncommented(source)
+    let out: Vec<Rule> = []
+    let at: u64 = 0
+    let end = css.len()
+    loop {
+        at = skip_space(css, at)
+        if at >= end { break }
+        let open = std.bytes.find_byte(css, at, end, '{')
+        let head = css[at..open].trim()
+        if head.starts_with("@") { fail BadInput { reason: "unsupported CSS: $head" } }
+        if open == end { fail BadInput { reason: "in the CSS, \"$head\" has no { }" } }
+        let close = std.bytes.find_byte(css, open, end, '}')
+        if close == end { fail BadInput { reason: "in the CSS, the { of $head is never closed" } }
+        for part in head.split(",") {
+            let (steps, rank) = selector(part.trim())?
+            out.push(Rule { steps: move steps, rank, body: declarations(css[open + 1..close])? })
+        }
+        if out.len() > MAX_NODES { fail BadInput { reason: "a template can have at most $MAX_NODES CSS rules" } }
+        at = close + 1
+    }
+    out
+}
+
+priv fn suits(step: view Compound, node: view Node) -> bool {
+    if !step.tag.is_empty() && step.tag != node.tag { return false }
+    if !step.id.is_empty() && step.id != node.id { return false }
+    for class in step.classes {
+        let has = false
+        for own in node.classes { has = has || own == class }
+        if !has { return false }
+    }
+    true
+}
+
+/// Whether the first `n` steps of a selector lead to node `i`.
+priv fn leads(steps: view Vec<Compound>, n: u64, doc: view Doc, i: u64) -> bool {
+    if !suits(steps[n - 1], doc.nodes[i]) { return false }
+    if n == 1 { return true }
+    let at = i
+    while at > 0 {
+        at = doc.nodes[at].parent
+        if leads(steps, n - 1, doc, at) { return true }
+        if steps[n - 1].child { return false }
+    }
+    false
+}
+
+priv fn is_heading(tag: str) -> bool { tag.len() == 2 && tag.starts_with("h") }
+
+/// The style of every node.
+pub fn computed(doc: view Doc, palette: Palette) -> Vec<Style> fails { BadInput } {
+    let sheet = rules(doc.css)?
+    // a mistake in a rule that nothing uses yet is still a mistake
+    let unused = Style {}
+    for rule in sheet {
+        for d in rule.body { apply(mut unused, d, palette)? }
+    }
+    let order: Vec<u64> = [i for i in 0..sheet.len()]
+    order.sort_by { a, b =>
+        if sheet[a].rank < sheet[b].rank { Ordering.Less } else if sheet[a].rank > sheet[b].rank { Ordering.Greater }
+        else if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal }
+    }
+    let out: Vec<Style> = Vec.with_capacity(doc.nodes.len())
+    for i in 0..doc.nodes.len() {
+        let node = doc.nodes[i]
+        let s = Style { color: palette.text }
+        if i > 0 {
+            let above = out[node.parent]
+            s = Style {
+                color: above.color, font_size: above.font_size, line_height: above.line_height, text_align: above.text_align,
+                bold: above.bold || is_heading(node.tag), upper: above.upper,
+            }
+            // the text of an element is a node of its own
+            if node.tag.is_empty() {
+                s.max_lines = above.max_lines
+                s.min_font_size = above.min_font_size
+            }
+        }
+        if !node.tag.is_empty() {
+            for k in order {
+                if !leads(sheet[k].steps, sheet[k].steps.len(), doc, i) { continue }
+                for d in sheet[k].body { apply(mut s, d, palette)? }
+            }
+            for d in declarations(node.style)? { apply(mut s, d, palette)? }
+        }
+        out.push(s)
+    }
+    out
+}

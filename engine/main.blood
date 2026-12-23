@@ -2,30 +2,42 @@ namespace hemog
 
 const MAX_INPUT: u64 = 1_073_741_824
 
+/// Draws the wall's boxes and tilts them. False when a photo is broken.
+priv fn tilted(p: view Plan, input: [u8], mut laps: Vec<u64>) -> (Vec<u8>, bool) needs { std.tasks.Tasks } {
+    let order: Vec<u64> = [i for i in 0..p.places.len()]
+    let tiles = std.tasks.par_map_dynamic(order, 1) { i => p.tile(input, i) }
+    let layer = blank()
+    let whole = true
+    for i in 0..tiles.len() {
+        place(mut layer, tiles[i], p.places[i])
+        whole = whole && tiles[i].ok
+    }
+    laps.push(std.perf.now_ns())
+    let tilt = Tilt.new()
+    let out = blank()
+    let rows = out.slice_mut(0, out.len())
+    std.tasks.par_for_chunks_mut(mut rows, W * 8) { y, row => tilt.row(layer, y, mut row) }
+    laps.push(std.perf.now_ns())
+    (move out, whole)
+}
+
 /// Draws the card of a frame on every core. `laps` collects a timestamp at the start and after each stage.
 priv fn render(input: [u8], mut laps: Vec<u64>) -> Drawn needs { std.tasks.Tasks } fails { BadInput } {
     laps.push(std.perf.now_ns())
-    let p = plan(input)?
-    let complete = p.complete
-    let tilted: Vec<u8> = []
-    if p.places.len() > 0 {
-        let order: Vec<u64> = [i for i in 0..p.places.len()]
-        let tiles = std.tasks.par_map_dynamic(order, 1) { i => p.tile(input, i) }
-        let layer = blank()
-        for i in 0..tiles.len() {
-            place(mut layer, tiles[i], p.places[i])
-            complete = complete && tiles[i].ok
-        }
+    if stage(input)? is .Some(scene) {
+        let order: Vec<u64> = [i for i in 0..scene.pictures.len()]
+        let pictures = std.tasks.par_map_dynamic(order, 1) { i => scene.picture(input, i) }
+        let (wall, whole): (Vec<u8>, bool) = if scene.wall is .Some(p) { tilted(p, input, mut laps) } else { ([], true) }
+        let card = scene.compose(input, pictures, move wall, whole)?
+        laps.clear()
         laps.push(std.perf.now_ns())
-        let tilt = Tilt.new()
-        tilted = blank()
-        let rows = tilted.slice_mut(0, tilted.len())
-        std.tasks.par_for_chunks_mut(mut rows, W * 8) { y, row => tilt.row(layer, y, mut row) }
-        laps.push(std.perf.now_ns())
+        return move card
     }
-    let jpeg = p.finish(input, move tilted, mut laps)?
+    let p = plan(input)?
+    let (wall, whole): (Vec<u8>, bool) = if p.places.len() > 0 { tilted(p, input, mut laps) } else { ([], true) }
+    let jpeg = p.finish(input, move wall, mut laps)?
     laps.push(std.perf.now_ns())
-    Drawn { jpeg: move jpeg, complete }
+    Drawn { jpeg: move jpeg, complete: p.complete && whole }
 }
 
 priv fn ms(from: u64, to: u64) -> str {

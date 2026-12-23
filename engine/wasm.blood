@@ -1,27 +1,35 @@
 namespace hemog
 
+/// Draws the wall's boxes and tilts them. False when a photo is broken.
+priv fn tilted_here(p: view Plan, input: [u8]) -> (Vec<u8>, bool) {
+    let layer = blank()
+    let whole = true
+    for i in 0..p.places.len() {
+        let tile = p.tile(input, i)
+        place(mut layer, tile, p.places[i])
+        whole = whole && tile.ok
+    }
+    let tilt = Tilt.new()
+    let out = blank()
+    for y in 0..H * 2 {
+        let row = out.slice_mut(y * W * 8, (y + 1) * W * 8)
+        tilt.row(layer, y, mut row)
+    }
+    (move out, whole)
+}
+
 /// Draws the card of a frame on the only thread WebAssembly has.
 priv fn render_here(input: [u8]) -> Drawn fails { BadInput } {
-    let p = plan(input)?
-    let complete = p.complete
-    let tilted: Vec<u8> = []
-    if p.places.len() > 0 {
-        let layer = blank()
-        for i in 0..p.places.len() {
-            let tile = p.tile(input, i)
-            place(mut layer, tile, p.places[i])
-            complete = complete && tile.ok
-        }
-        let tilt = Tilt.new()
-        tilted = blank()
-        for y in 0..H * 2 {
-            let row = tilted.slice_mut(y * W * 8, (y + 1) * W * 8)
-            tilt.row(layer, y, mut row)
-        }
+    if stage(input)? is .Some(scene) {
+        let pictures = [scene.picture(input, i) for i in 0..scene.pictures.len()]
+        let (wall, whole): (Vec<u8>, bool) = if scene.wall is .Some(p) { tilted_here(p, input) } else { ([], true) }
+        return scene.compose(input, pictures, move wall, whole)?
     }
+    let p = plan(input)?
+    let (wall, whole): (Vec<u8>, bool) = if p.places.len() > 0 { tilted_here(p, input) } else { ([], true) }
     let laps: Vec<u64> = []
-    let jpeg = p.finish(input, move tilted, mut laps)?
-    Drawn { jpeg: move jpeg, complete }
+    let jpeg = p.finish(input, move wall, mut laps)?
+    Drawn { jpeg: move jpeg, complete: p.complete && whole }
 }
 
 /// Draws the card of a frame into `out`. Returns the bytes written × 4, plus 0 when the card is

@@ -1,0 +1,114 @@
+namespace hemog
+
+priv fn refusal(html: str) -> str {
+    try {
+        let doc = parse_html(expand(html, b"{}", b"{\"list\":[1]}")?)?
+        let _ = computed(doc, Palette { background: 0, text: WHITE, accent: WHITE })?
+        "accepted"
+    } catch { BadInput { reason } => reason }
+}
+
+test "placeholders are looked up, escaped, and empty when missing" {
+    let data = b"{\"title\":\"<b> & 'c'\",\"n\":0,\"none\":null}"
+    let base = b"{\"title\":\"hidden\",\"items\":[{\"title\":\"One\"},{\"title\":\"Two\"}]}"
+    assert expand("{{title}}", data, base)? == "&lt;b&gt; &amp; &#39;c&#39;"
+    assert expand("{{ items.1.title }}{{items.2.title}}{{items.x}}", data, base)? == "Two"
+    assert expand("{{n}}{{none}}{{missing}}{{! note }}.", data, base)? == "0."
+}
+
+test "sections repeat for lists, and show or hide the rest" {
+    let base = b"{\"title\": \"T\", \"items\": [ {\"title\": \"One\"}, {\"title\": \"Two\", \"badge\": \"9\"} ]}"
+    let data = b"{\"tags\": [\"a\", \"b\"], \"by\": {\"name\": \"Ada\"}, \"no\": false, \"none\": [], \"empty\": \"\", \"n\": 0}"
+    assert expand("{{#items}}<{{title}}{{badge}}>{{/items}}", data, base)? == "<One><Two9>"
+    assert expand("{{#tags}}{{.}},{{/tags}}{{#by}}{{name}} {{title}}{{/by}}", data, base)? == "a,b,Ada T"
+    assert expand("{{#no}}1{{/no}}{{#none}}2{{/none}}{{#empty}}3{{/empty}}{{#gone}}4{{#x}}{{/x}}{{/gone}}{{#n}}5{{/n}}", data, base)? == "5"
+    assert expand("{{^no}}1{{/no}}{{^tags}}2{{/tags}}{{^gone}}3{{/gone}}", data, base)? == "13"
+    assert expand("{{#items}}{{#tags}}{{.}}{{/tags}}{{title}} {{/items}}", data, base)? == "abOne abTwo "
+}
+
+test "HTML becomes a tree" {
+    let doc = parse_html("<style>p { color: white }</style><!-- note --><body class='a b'><p id=x>One\n  &amp; two</p><img src=\"photo:0\"></body>")?
+    assert doc.nodes.len() == 4
+    assert doc.nodes[0].classes == ["a", "b"]
+    assert doc.nodes[0].children == [1, 3]
+    assert doc.nodes[1].id == "x"
+    assert doc.nodes[2].text == "One & two"
+    assert doc.nodes[3].src == "photo:0"
+    assert doc.css.trim() == "p { color: white }"
+}
+
+test "an id wins over a class, a class over a tag, and the style attribute over all" {
+    let css = "<style>#i { width: 3px } .c { width: 2px; height: 2px } p { width: 1px; height: 1px; gap: 1px }</style>"
+    let doc = parse_html("$css<p id=i class=c>x</p><p class=c style='width: 4px'></p>")?
+    let styles = computed(doc, Palette { background: 0, text: WHITE, accent: 0xff112233 })?
+    assert styles[1].width is .Px(w) && w == 3.0
+    assert styles[1].height is .Px(w) && w == 2.0
+    assert styles[1].gap == 1.0
+    assert styles[3].width is .Px(w) && w == 4.0
+}
+
+test "selectors reach descendants and children" {
+    let css = "<style>.a p { gap: 1px } .a > p { width: 2px } div.a.b p { height: 3px } #x .no p { gap: 9px }</style>"
+    let doc = parse_html("$css<div class='a b' id=x><p>one</p><section><p>two</p></section></div><p>three</p>")?
+    let styles = computed(doc, Palette { background: 0, text: WHITE, accent: WHITE })?
+    let near = styles[2]
+    let deep = styles[5]
+    let out = styles[7]
+    assert near.gap == 1.0 && deep.gap == 1.0 && out.gap == 0.0
+    assert near.width is .Px(_)
+    assert deep.width is .Auto
+    assert deep.height is .Px(_)
+}
+
+test "gradients know their direction, colors and places" {
+    let doc = parse_html("<p style='background: linear-gradient(to top, #000000cc, rgba(255, 0, 0, 0.5) 20%, transparent)'></p>")?
+    let g = computed(doc, Palette { background: 0, text: WHITE, accent: WHITE })?[1].gradient
+    assert g.count == 3 && g.dy == -1.0 && g.dx == 0.0
+    assert g.stops[0].color == 0xcc000000 && g.stops[1].color == 0x800000ff && g.stops[2].color == 0
+    assert g.stops[1].at == 0.2 && g.stops[2].at == 1.0
+}
+
+test "a mistake is named" {
+    for (html, culprit) in [
+        ("<style>p { box-shadow: none }</style>", "box-shadow"), ("<style>p { color: reddish }</style>", "reddish"),
+        ("<style>p { font-size: 2em }</style>", "2em"), ("<style>p:hover { gap: 0 }</style>", "p:hover"), ("<style>p > { gap: 0 }</style>", "p >"),
+        ("<style>@media print {}</style>", "@media"), ("<style>p { color: {{title}} }</style>", "{{title}}"),
+        ("<p>x", "<p>"), ("<table></table>", "<table>"), ("<img src='a.jpg'>", "a.jpg"), ("{{#list}}", "{{#list}}"), ("{{/a}}", "{{/a}}"), ("{{#list}}{{/other}}", "{{/other}}"), ("<div><hemog-wall></hemog-wall></div>", "hemog-wall"), ("<p style='font-weight: 600'></p>", "600"), ("{{list}}", "list"),
+    ] { assert refusal(html).contains(culprit) }
+}
+
+/// Where the elements of a template go, as whole pixels: x, y, w, h of each node after the body.
+priv fn boxes(html: str) -> Vec<(i64, i64, i64, i64)> needs { std.sys.Fs } fails { BadInput, std.sys.IoError } {
+    let regular = std.sys.Fs.read("../python/hemog/fonts/Geist-Regular.ttf")?
+    let bold = std.sys.Fs.read("../python/hemog/fonts/Geist-Bold.ttf")?
+    let fonts = Fonts {
+        regular: Faces { brand: .None, fallback: Font.parse(move regular)? },
+        bold: Faces { brand: .None, fallback: Font.parse(move bold)? },
+    }
+    let doc = parse_html(html)?
+    let styles = computed(doc, Palette { background: 0, text: WHITE, accent: WHITE })?
+    let images = [if node.tag == "img" { Size { w: 400.0, h: 200.0 } } else { Size {} } for node in doc.nodes]
+    let spots = arrange(doc, styles, images, fonts)
+    [(spots[i].x.round().to_i64(), spots[i].y.round().to_i64(), spots[i].w.round().to_i64(), spots[i].h.round().to_i64()) for i in 1..spots.len()]
+}
+
+test "boxes go where a browser puts them" {
+    provide { std.sys.Host } {
+        let row = "display: flex; gap: 20px; padding: 40px"
+        assert boxes("<body style='$row'><div style='width: 100px'></div><div style='flex: 1'></div><div style='flex: 2'></div></body>")?
+            == [(40, 40, 100, 550), (160, 40, 327, 550), (507, 40, 653, 550)]
+        assert boxes("<body style='$row; justify-content: space-between; align-items: center'><img style='width: 100px'><img style='height: 100px'></body>")?
+            == [(40, 290, 100, 50), (960, 265, 200, 100)]
+        assert boxes("<body style='$row; flex-direction: column; justify-content: flex-end'><div style='height: 50px; margin: 5px'></div><div style='height: 60px; width: 50%'></div></body>")?
+            == [(45, 455, 1110, 50), (40, 530, 560, 60)]
+        assert boxes("<body style='$row; flex-direction: column; align-items: center'><div style='flex: 1; width: 10px'></div><div style='height: 100px; width: 200px'></div></body>")?
+            == [(595, 40, 10, 430), (500, 490, 200, 100)]
+        // absolute: from the body, from the nearest positioned box, stretched, and by its size
+        assert boxes("<body style='padding: 50px'><div style='position: absolute; inset: 0'></div><div style='position: absolute; right: 20px; bottom: 30px; width: 100px; height: 40px'></div></body>")?
+            == [(0, 0, 1200, 630), (1080, 560, 100, 40)]
+        assert boxes("<div style='position: relative; margin: 100px; height: 200px'><div style='position: absolute; left: 10px; right: 10px; top: 5px; height: 50%'></div></div>")?
+            == [(100, 100, 1000, 200), (110, 105, 980, 100)]
+        assert boxes("<div style='height: 100px; width: 300px'><img style='width: 100%; height: 100%'></div>")? == [(0, 0, 300, 100), (0, 0, 300, 100)]
+        assert boxes("<img><div style='height: 10px'></div>")? == [(0, 0, 400, 200), (0, 200, 1200, 10)]
+    }
+}

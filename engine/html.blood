@@ -1,0 +1,405 @@
+namespace hemog
+
+const MAX_HTML: u64 = 65_536
+
+/// Whether what follows `text` is inside a `style` element, given whether `text` began in one.
+priv fn in_style(text: str, before: bool) -> bool {
+    let low = text.ascii_lower_str()
+    let opened = (try low.rfind("<style")).ok()
+    let closed = (try low.rfind("</style")).ok()
+    if opened is .Some(from) {
+        if closed is .Some(to) { from > to } else { true }
+    } else { before && closed is .None }
+}
+
+// Values are ranges of one JSON text, `[base, data]`, so that nothing is copied until it is shown.
+
+/// The value of a key of an object, or of an index of a list.
+priv fn step(json: [u8], at: Part, key: str) -> Option<Part> fails { std.json.Bad } {
+    let c = std.json.Cursor.new(json[at.from..at.to])
+    let found: Option<std.json.Cursor> = match c.kind()? {
+        .Object => c.get_field(key)?,
+        .Array if all_digits(key) => {
+            // an index past the end leads nowhere, like a missing name
+            try { Option.Some(c.index(std.num.parse_u64(key) ?? MAX_HTML)?) } catch { std.json.Bad { .. } => .None }
+        }
+        _ => .None,
+    }
+    let .Some(value) = found else { return .None }
+    .Some(range(value, at.from)?)
+}
+
+/// Where a value is, given where the text of its cursor starts.
+priv fn range(value: std.json.Cursor, start: u64) -> Part fails { std.json.Bad } {
+    let from = start + value.offset()
+    Part { from, to: from + value.raw()?.len() }
+}
+
+/// Finds a name such as `items.0.title`: its first part in the innermost scope that has it, the rest inside that.
+priv fn lookup(json: [u8], scopes: view Vec<Part>, name: str) -> Option<Part> fails { std.json.Bad } {
+    if name == "." { return .Some(scopes[scopes.len() - 1]) }
+    let keys = name.split(".")
+    for back in 1..scopes.len() + 1 {
+        if step(json, scopes[scopes.len() - back], keys[0])? is .Some(first) {
+            let at = first
+            for k in 1..keys.len() {
+                let .Some(next) = step(json, at, keys[k])? else { return .None }
+                at = next
+            }
+            return .Some(at)
+        }
+    }
+    .None
+}
+
+priv fn as_text(json: [u8], at: Part, name: str) -> str fails { BadInput, std.json.Bad } {
+    let c = std.json.Cursor.new(json[at.from..at.to])
+    match c.kind()? {
+        .Str => c.as_str()?,
+        .Null => "",
+        .Array | .Object => fail BadInput { reason: "{{$name}} is a list or an object: show one of its values, or use {{#$name}}" },
+        _ => std.bytes.to_str(json[at.from..at.to]) ?? "",
+    }
+}
+
+/// What a section repeats for: the elements of a list, the value itself, or nothing.
+priv fn elements(json: [u8], found: Option<Part>) -> Vec<Part> fails { std.json.Bad } {
+    let .Some(at) = found else { return [] }
+    let c = std.json.Cursor.new(json[at.from..at.to])
+    match c.kind()? {
+        .Array => {
+            let out: Vec<Part> = []
+            while c.next_elem()? is .Some(item) {
+                // an element counts its place from its own start, but the list has just gone past it
+                let n = item.raw()?.len()
+                let to = at.from + c.offset()
+                out.push(Part { from: to - n, to })
+            }
+            out
+        }
+        .Null => [],
+        .Bool => if c.as_bool()? { [at] } else { [] },
+        .Str => if at.to - at.from > 2 { [at] } else { [] },
+        _ => [at],
+    }
+}
+
+priv fn escaped(value: str) -> str {
+    value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+/// A section being drawn. `rest` are the elements still to draw, the next one last.
+priv struct Section { name: str, start: u64, scoped: bool, rest: Vec<Part> }
+
+/// The placeholder that starts at `open`: its name, and where the text goes on.
+priv fn placeholder(template: str, open: u64) -> (str, u64) fails { BadInput } {
+    let close = std.bytes.find(template, open, template.len(), b"}}")
+    if close == template.len() { fail BadInput { reason: "a {{ is never closed" } }
+    (template[open + 2..close].trim(), close + 2)
+}
+
+/// Where the text goes on after the section `name`, whose inside starts at `from`.
+priv fn section_end(template: str, from: u64, name: str) -> u64 fails { BadInput } {
+    let depth: u64 = 1
+    let at = from
+    loop {
+        let open = std.bytes.find(template, at, template.len(), b"{{")
+        if open == template.len() { fail BadInput { reason: "{{#$name}} is never closed with {{/$name}}" } }
+        let (tag, next) = placeholder(template, open)?
+        at = next
+        if tag.starts_with("#") || tag.starts_with("^") { depth += 1 }
+        if tag.starts_with("/") {
+            depth -= 1
+            if depth == 0 { return at }
+        }
+    }
+}
+
+priv fn fill(template: str, json: [u8]) -> str fails { BadInput, std.json.Bad } {
+    let whole = Part { from: 0, to: json.len() }
+    let .Some(base) = step(json, whole, "0")? else { return "" }
+    let .Some(data) = step(json, whole, "1")? else { return "" }
+    let scopes: Vec<Part> = [base, data]
+    let open_sections: Vec<Section> = []
+    let out = ""
+    let css = false
+    let at: u64 = 0
+    let steps: u64 = 0
+    loop {
+        let open = std.bytes.find(template, at, template.len(), b"{{")
+        let before: view str = template[at..open]
+        css = in_style(before, css)
+        out.push(before)
+        steps += 1
+        if out.len() > MAX_HTML || steps > 20_000 { fail BadInput { reason: "the template is larger than 64 KB once filled" } }
+        if open == template.len() { break }
+        let (tag, next) = placeholder(template, open)?
+        at = next
+        if tag.starts_with("!") { continue }
+        // a title with a semicolon in it would break the rules around it
+        if css { fail BadInput { reason: "{{$tag}} is inside <style>, where placeholders don't work: use a style attribute" } }
+        for mark in ["&", "{", ">", "="] {
+            if tag.starts_with(mark) { fail BadInput { reason: "{{$tag}} is not supported: write {{name}}, {{#name}} or {{^name}}" } }
+        }
+        if tag.starts_with("/") {
+            let last = open_sections.len()
+            if last == 0 || open_sections[last - 1].name != tag[1..].trim() { fail BadInput { reason: "{{$tag}} closes nothing, or not what was opened last" } }
+            let i = last - 1
+            if open_sections[i].scoped { scopes.truncate(scopes.len() - 1) }
+            let left = open_sections[i].rest.len()
+            if left > 0 {
+                scopes.push(open_sections[i].rest[left - 1])
+                open_sections[i].rest.truncate(left - 1)
+                at = open_sections[i].start
+            } else { open_sections.truncate(i) }
+            continue
+        }
+        if tag.starts_with("#") || tag.starts_with("^") {
+            let name = tag[1..].trim()
+            let rest = elements(json, lookup(json, scopes, name)?)?
+            let inverted = tag.starts_with("^")
+            if (rest.len() == 0) != inverted {
+                at = section_end(template, at, name)?
+                continue
+            }
+            if open_sections.len() == 16 { fail BadInput { reason: "sections can be nested at most 16 deep" } }
+            rest.reverse()
+            if !inverted {
+                let n = rest.len() - 1
+                scopes.push(rest[n])
+                rest.truncate(n)
+            }
+            open_sections.push(Section { name: name.clone(), start: at, scoped: !inverted, rest: move rest })
+            continue
+        }
+        if lookup(json, scopes, tag)? is .Some(value) { out.push(escaped(as_text(json, value, tag)?)) }
+    }
+    if open_sections.len() > 0 {
+        let name = open_sections[open_sections.len() - 1].name.clone()
+        fail BadInput { reason: "{{#$name}} is never closed with {{/$name}}" }
+    }
+    out
+}
+
+/// Fills the placeholders of a template, from `data` or else from `base`, both JSON objects.
+pub fn expand(template: str, data: [u8], base: [u8]) -> str fails { BadInput } {
+    let json: Vec<u8> = Vec.with_capacity(data.len() + base.len() + 3)
+    json.push('[')
+    json.push_bytes(base)
+    json.push(',')
+    json.push_bytes(data)
+    json.push(']')
+    try { fill(template, json)? } catch {
+        BadInput { reason } => fail BadInput { reason }
+        std.json.Bad { .. } => fail BadInput { reason: "the data of the template is not valid JSON" }
+    }
+}
+
+/// The character an entity stands for, by its name without `&` and `;`.
+priv fn entity(name: str) -> Option<u32> {
+    match name {
+        "amp" => return .Some('&'),
+        "lt" => return .Some('<'),
+        "gt" => return .Some('>'),
+        "quot" => return .Some('"'),
+        "apos" => return .Some('\''),
+        "nbsp" => return .Some(0xa0),
+        _ => {}
+    }
+    if !name.starts_with("#") { return .None }
+    let code = if name.starts_with("#x") { std.num.parse_u64_radix(name[2..], 16) ?? 0 } else { std.num.parse_u64(name[1..]) ?? 0 }
+    if code == 0 || code > 0x10ffff || (code >= 0xd800 && code < 0xe000) { .None } else { .Some(code.to_u32()) }
+}
+
+priv fn unescaped(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    let end = text.len()
+    while at < end {
+        let mark = std.bytes.find(text, at, end, b"&")
+        out.push(text[at..mark])
+        if mark == end { break }
+        let close = std.bytes.find(text, mark, end, b";")
+        at = mark + 1
+        if close < end && close - mark <= 10 {
+            if entity(text[mark + 1..close]) is .Some(c) {
+                out.push_scalar(c)
+                at = close + 1
+                continue
+            }
+        }
+        out.push("&")
+    }
+    out
+}
+
+priv fn is_box(tag: str) -> bool {
+    match tag {
+        "div" | "section" | "article" | "header" | "footer" | "main" | "p" => true,
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true,
+        _ => false,
+    }
+}
+
+priv fn is_name(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '-' || c == '_' }
+
+/// The end of the name that starts at `from`.
+priv fn name_end(d: [u8], from: u64) -> u64 {
+    let at = from
+    while at < d.len() && is_name(d[at]) { at += 1 }
+    at
+}
+
+priv fn skip_space(d: [u8], from: u64) -> u64 {
+    let at = from
+    while at < d.len() && std.text.is_ascii_space(d[at]) { at += 1 }
+    at
+}
+
+/// Runs of white space as single spaces, as HTML and CSS see them.
+priv fn spaced(text: str) -> str { std.text.join(text.split_whitespace(), " ") }
+
+priv fn all_digits(text: str) -> bool {
+    if text.is_empty() { return false }
+    let d: [u8] = text
+    for c in d {
+        if !std.text.is_ascii_digit(c) { return false }
+    }
+    true
+}
+
+/// "logo", "backdrop", "photo:N" or "image:N", which only placeholders make, or empty.
+priv fn check_src(src: str) fails { BadInput } {
+    if src.is_empty() || src == "logo" || src == "backdrop" { return }
+    if (src.starts_with("photo:") || src.starts_with("image:")) && all_digits(src[6..]) { return }
+    fail BadInput { reason: "an image comes from a placeholder, such as src=\"{{cover}}\", not from \"$src\"" }
+}
+
+priv fn set_attribute(mut node: Node, name: str, value: str) fails { BadInput } {
+    match name {
+        "class" => node.classes = value.split_whitespace(),
+        "id" => node.id = value.trim(),
+        "style" => node.style = value.clone(),
+        "alt" if node.tag == "img" => {}
+        "src" if node.tag == "img" => {
+            node.src = value.trim()
+            check_src(node.src)?
+        }
+        "shape" if node.tag == "hemog-wall" && (value == "portrait" || value == "landscape") => node.shape = value.clone(),
+        "width" | "height" => fail BadInput { reason: "write $name in CSS, not as an attribute of <${node.tag}>" },
+        _ => fail BadInput { reason: "unsupported attribute: $name on <${node.tag}>" },
+    }
+}
+
+/// Reads the attributes from `from` to the end of the tag, and returns where the tag ends.
+priv fn read_attributes(html: str, from: u64, mut node: Node) -> u64 fails { BadInput } {
+    let d: [u8] = html
+    let at = from
+    loop {
+        at = skip_space(d, at)
+        if at >= d.len() { fail BadInput { reason: "the tag <${node.tag} is never closed with >" } }
+        if d[at] == '>' { return at + 1 }
+        if d[at] == '/' {
+            at += 1
+            continue
+        }
+        let stop = name_end(d, at)
+        if stop == at { fail BadInput { reason: "unexpected character in the tag <${node.tag}>" } }
+        let name = std.text.lower(html[at..stop])
+        let value = ""
+        at = skip_space(d, stop)
+        if at < d.len() && d[at] == '=' {
+            at = skip_space(d, at + 1)
+            if at >= d.len() { continue }
+            let quote = d[at]
+            if quote == '"' || quote == '\'' {
+                let close = std.bytes.find_byte(d, at + 1, d.len(), quote)
+                if close == d.len() { fail BadInput { reason: "the value of $name on <${node.tag}> is never closed" } }
+                value = unescaped(html[at + 1..close])
+                at = close + 1
+            } else {
+                let close = at
+                while close < d.len() && d[close] != '>' && !std.text.is_ascii_space(d[close]) { close += 1 }
+                value = unescaped(html[at..close])
+                at = close
+            }
+        }
+        set_attribute(mut node, name, value)?
+    }
+}
+
+priv fn add_node(mut nodes: Vec<Node>, move node: Node, parent: u64) -> u64 fails { BadInput } {
+    let i = nodes.len()
+    if nodes[parent].tag == "hemog-wall" { fail BadInput { reason: "<hemog-wall> can't have anything inside" } }
+    if i >= MAX_NODES { fail BadInput { reason: "a template can have at most $MAX_NODES elements" } }
+    node.parent = parent
+    nodes.push(move node)
+    nodes[parent].children.push(i)
+    i
+}
+
+/// Reads the HTML of a template whose placeholders are filled.
+pub fn parse_html(html: str) -> Doc fails { BadInput } {
+    let d: [u8] = html
+    let end = d.len()
+    let nodes: Vec<Node> = [Node { tag: "body" }]
+    let css = ""
+    let walls: u64 = 0
+    let open: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < end {
+        if d[at] != '<' {
+            let stop = std.bytes.find_byte(d, at, end, '<')
+            let text = spaced(unescaped(html[at..stop]))
+            at = stop
+            if !text.is_empty() { let _ = add_node(mut nodes, Node { text: move text }, open[open.len() - 1])? }
+            continue
+        }
+        if html.matches_at(at, "<!--") {
+            let stop = std.bytes.find(d, at, end, b"-->")
+            at = std.num.min<u64>(stop + 3, end)
+            continue
+        }
+        let closing = html.matches_at(at, "</")
+        let from = if closing { at + 2 } else { at + 1 }
+        let stop = name_end(d, from)
+        if stop == from { fail BadInput { reason: "a < that starts no element: write &lt;" } }
+        let tag = std.text.lower(html[from..stop])
+        if closing {
+            let close = std.bytes.find_byte(d, stop, end, '>')
+            at = std.num.min<u64>(close + 1, end)
+            if tag == "body" { continue }
+            let last = open[open.len() - 1]
+            if last == 0 || nodes[last].tag != tag { fail BadInput { reason: "</$tag> closes nothing, or not what was opened last" } }
+            open.truncate(open.len() - 1)
+            continue
+        }
+        if tag == "body" {
+            if nodes.len() > 1 { fail BadInput { reason: "<body> must come before everything it shows" } }
+            at = read_attributes(html, stop, mut nodes[0])?
+            continue
+        }
+        let node = Node { tag: tag.clone() }
+        let wall = tag == "hemog-wall"
+        if tag != "style" && tag != "img" && !wall && !is_box(tag) { fail BadInput { reason: "unsupported element: <$tag>" } }
+        at = read_attributes(html, stop, mut node)?
+        if tag == "style" {
+            let close = std.bytes.find(d, at, end, b"</style")
+            if close == end { fail BadInput { reason: "<style> is never closed" } }
+            css.push(html[at..close])
+            css.push("\n")
+            at = std.num.min<u64>(std.bytes.find_byte(d, close, end, '>') + 1, end)
+            continue
+        }
+        if wall {
+            walls += 1
+            if open.len() > 1 || walls > 1 { fail BadInput { reason: "<hemog-wall> goes directly inside the body, once" } }
+        }
+        let i = add_node(mut nodes, move node, open[open.len() - 1])?
+        if tag == "img" { continue }
+        if open.len() >= MAX_DEPTH { fail BadInput { reason: "elements can be nested at most $MAX_DEPTH deep" } }
+        open.push(i)
+    }
+    if open.len() > 1 { fail BadInput { reason: "<${nodes[open[open.len() - 1]].tag}> is never closed" } }
+    Doc { nodes: move nodes, css: move css }
+}

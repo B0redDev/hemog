@@ -105,11 +105,15 @@ pub struct Plan {
 pub fn plan(input: [u8]) -> Plan fails { BadInput } {
     let parts = split(input)?
     let card = parse(input[parts[0].from..parts[0].to], parts.view_of()[5..])?
-    let own = parts[1]
-    let faces = Faces {
-        brand: if own.from == own.to { .None } else { .Some(face(input, own)?) },
-        fallback: face(input, parts[2])?,
-    }
+    let faces = faces_of(input, parts[1], parts[2])?
+    hang(input, move parts, move card, move faces)
+}
+
+priv fn faces_of(input: [u8], own: Part, fallback: Part) -> Faces fails { BadInput } {
+    Faces { brand: if own.from == own.to { .None } else { .Some(face(input, own)?) }, fallback: face(input, fallback)? }
+}
+
+priv fn hang(input: [u8], move parts: Vec<Part>, move card: Card, move faces: Faces) -> Plan {
     let wall = if card.landscape { landscape() } else { portrait() }
     let places = slots(wall)
     let wanted = std.num.min<u64>(card.items.len(), places.len())
@@ -133,13 +137,7 @@ pub fn Plan.tile(p: view Plan, input: [u8], place: u64) -> Tile {
 pub fn Plan.finish(p: view Plan, input: [u8], move tilted: Vec<u8>, mut laps: Vec<u64>) -> Vec<u8> fails { BadInput } {
     try {
         let canvas = ground(p.card.background, input[p.parts[4].from..p.parts[4].to])?
-        if p.places.len() > 0 {
-            let layer = image.Image { w: W.to_u32() * 2, h: H.to_u32() * 2, pixels: move tilted }
-            let small = image.resample(layer, W.to_u32(), H.to_u32(), .Lanczos)?
-            laps.push(std.perf.now_ns())
-            shade(mut canvas, small, p.wall.left.to_u64() - 120, p.card.background)?
-            laps.push(std.perf.now_ns())
-        }
+        if p.places.len() > 0 { p.lay(mut canvas, move tilted, p.card.background, mut laps)? }
         let mark = logo(input[p.parts[3].from..p.parts[3].to])?
         let done = sign(move canvas, mark, p.card.title, p.faces, p.card.text)
         image.jpeg_encode_420(image.Image { w: W.to_u32(), h: H.to_u32(), pixels: move done }, p.card.quality)?
@@ -147,4 +145,13 @@ pub fn Plan.finish(p: view Plan, input: [u8], move tilted: Vec<u8>, mut laps: Ve
         BadInput { reason } => fail BadInput { reason }
         _ => fail BadInput { reason: "could not compose the card" }
     }
+}
+
+/// Lays the tilted wall on a canvas, faded into `background`.
+pub fn Plan.lay(p: view Plan, mut canvas: Vec<u8>, move tilted: Vec<u8>, background: u32, mut laps: Vec<u64>) fails { image.Error } {
+    let layer = image.Image { w: W.to_u32() * 2, h: H.to_u32() * 2, pixels: move tilted }
+    let small = image.resample(layer, W.to_u32(), H.to_u32(), .Lanczos)?
+    laps.push(std.perf.now_ns())
+    shade(mut canvas, small, p.wall.left.to_u64() - 120, background)?
+    laps.push(std.perf.now_ns())
 }

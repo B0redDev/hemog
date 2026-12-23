@@ -73,6 +73,16 @@ pub fn cover(file: [u8], w: u32, h: u32, under: u32) -> image.Image fails { imag
     } else {
         image.flatten_rgba(image.decode(file, caps)?, under)?
     }
+    crop(move source, w, h)?
+}
+
+/// Like `cover`, but what is transparent stays so.
+pub fn cover_clear(file: [u8], w: u32, h: u32) -> image.Image fails { image.Error } {
+    let caps = image.Caps.default()
+    if image.inspect(file, caps)?.format is .Jpeg { cover(file, w, h, 0)? } else { crop(image.decode(file, caps)?, w, h)? }
+}
+
+priv fn crop(move source: image.Image, w: u32, h: u32) -> image.Image fails { image.Error } {
     let (sw, sh) = (source.w.to_u64(), source.h.to_u64())
     let (tw, th) = (w.to_u64(), h.to_u64())
     let cw = std.num.max<u64>(1, std.num.min<u64>(sw, (sh * tw + th / 2) / th))

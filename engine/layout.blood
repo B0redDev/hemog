@@ -1,0 +1,348 @@
+namespace hemog
+
+// Boxes are border boxes, and margins never collapse. Only items without a width of their own shrink,
+// down to their longest word.
+
+const MAX_IMAGE: f64 = 2400.0
+
+priv struct Page {
+    /// The narrowest and the widest each node wants to be.
+    widths: Vec<(f64, f64)>
+    /// The last width each node was measured at, and its height there: nested boxes ask again and again.
+    heights: Vec<(f64, f64)>
+    spots: Vec<Spot>
+    /// The children of each node that take up room in it: not the absolute ones, nor the wall.
+    flow: Vec<Vec<u64>>
+}
+
+/// The two weights of a template's text.
+pub struct Fonts { pub regular: Faces, pub bold: Faces }
+
+pub fn Fonts.of(f: view Fonts, s: Style) -> view Faces { if s.bold { f.bold } else { f.regular } }
+
+priv fn fitted(text: str, s: Style, faces: view Faces, width: f64) -> Fitted {
+    // the width often comes from this very text, summed in another order
+    let max = width + 0.01
+    let size = s.font_size.to_i64()
+    if s.max_lines == 0 { return Fitted { lines: wrap(text, faces, s.font_size, max), size } }
+    let least = if s.min_font_size > 0.0 { s.min_font_size.to_i64() } else { size }
+    fit(text, faces, max, size, least, s.max_lines)
+}
+
+/// An image's size, when CSS gives one side or none.
+priv fn image_width(s: Style, natural: Size) -> f64 {
+    if s.height is .Px(h) { if natural.h > 0.0 { std.f64.min(h * natural.w / natural.h, MAX_IMAGE) } else { 0.0 } } else { natural.w }
+}
+
+priv fn is_row(s: Style) -> bool { s.flex && !s.column }
+
+priv fn across(sides: [f64; 4]) -> f64 { sides[1] + sides[3] }
+
+priv fn along(sides: [f64; 4]) -> f64 { sides[0] + sides[2] }
+
+priv fn gaps(s: Style, n: u64) -> f64 { if s.flex && n > 1 { s.gap * (n - 1).to_f64() } else { 0.0 } }
+
+/// The narrowest and widest of a node, whose children are already in `widths`, offset by `from`.
+priv fn wanted(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fonts: view Fonts, flow: view Vec<Vec<u64>>, i: u64, done: view Vec<(f64, f64)>) -> (f64, f64) {
+    let node = doc.nodes[i]
+    let s = styles[i]
+    if node.tag.is_empty() {
+        let faces = fonts.of(s)
+        let longest: f64 = 0.0
+        for word in node.text.split(" ") { longest = std.f64.max(longest, faces.width(word, s.font_size)) }
+        return (longest, faces.width(node.text, s.font_size))
+    }
+    if s.width is .Px(w) { return (w, w) }
+    if node.tag == "img" {
+        let w = image_width(s, images[i])
+        return (w, w)
+    }
+    let (least, most): (f64, f64) = (0.0, 0.0)
+    for c in flow[i] {
+        let (a, b) = done[c]
+        let m = across(styles[c].margin)
+        if is_row(s) {
+            least += a + m
+            most += b + m
+        } else {
+            least = std.f64.max(least, a + m)
+            most = std.f64.max(most, b + m)
+        }
+    }
+    let extra = across(s.padding) + if is_row(s) { gaps(s, flow[i].len()) } else { 0.0 }
+    (least + extra, most + extra)
+}
+
+/// Shares `space` among items in proportion to `weights`, giving none less than its `least`.
+/// Items with no weight get 0.
+priv fn share(space: f64, weights: view Vec<f64>, least: view Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled(weights.len(), 0.0)
+    let settled: Vec<bool> = [weights[i] <= 0.0 for i in 0..weights.len()]
+    for _ in 0..weights.len() {
+        let left = space
+        let total: f64 = 0.0
+        for i in 0..weights.len() {
+            if settled[i] { left -= out[i] } else { total += weights[i] }
+        }
+        if total <= 0.0 { break }
+        let unit = std.f64.max(0.0, left) / total
+        let again = false
+        for i in 0..weights.len() {
+            if settled[i] { continue }
+            out[i] = unit * weights[i]
+            if out[i] < least[i] {
+                out[i] = least[i]
+                settled[i] = true
+                again = true
+            }
+        }
+        if !again { break }
+    }
+    out
+}
+
+/// The widths of the items of a row.
+priv fn row_widths(doc: view Doc, styles: view Vec<Style>, p: view Page, i: u64, inner: f64) -> Vec<f64> {
+    let kids = p.flow[i]
+    let space = inner - gaps(styles[i], kids.len())
+    let grow: Vec<f64> = []
+    let shrink: Vec<f64> = []
+    let least: Vec<f64> = []
+    let out: Vec<f64> = []
+    let used: f64 = 0.0
+    for c in kids {
+        let s = styles[c]
+        let (a, b) = p.widths[c]
+        space -= across(s.margin)
+        least.push(a)
+        let own = match s.width {
+            .Px(w) => w,
+            .Part(k) => k * inner,
+            .Auto => b,
+        }
+        let free = s.width is .Auto
+        let grows = free && s.grow > 0.0
+        grow.push(if grows { s.grow } else { 0.0 })
+        shrink.push(if free && !grows && doc.nodes[c].tag != "img" { own } else { 0.0 })
+        out.push(if grows { 0.0 } else { own })
+        used += if grows { a } else { own }
+    }
+    if used > space {
+        let rigid: f64 = 0.0
+        for k in 0..kids.len() {
+            if shrink[k] <= 0.0 { rigid += if grow[k] > 0.0 { least[k] } else { out[k] } }
+        }
+        let narrow = share(space - rigid, shrink, least)
+        for k in 0..kids.len() {
+            if shrink[k] > 0.0 { out[k] = narrow[k] }
+        }
+    }
+    let taken: f64 = 0.0
+    for w in out { taken += w }
+    let wide = share(space - taken, grow, least)
+    for k in 0..kids.len() {
+        if grow[k] > 0.0 { out[k] = wide[k] }
+    }
+    out
+}
+
+/// The width of a child of a column or a block.
+priv fn stacked_width(doc: view Doc, styles: view Vec<Style>, p: view Page, i: u64, c: u64, inner: f64) -> f64 {
+    let s = styles[c]
+    let room = std.f64.max(0.0, inner - across(s.margin))
+    let (least, most) = p.widths[c]
+    match s.width {
+        .Px(w) => w,
+        .Part(k) => k * inner,
+        .Auto => {
+            let fills = if styles[i].flex { styles[i].align == .Stretch } else { doc.nodes[c].tag != "img" }
+            if fills { room } else if doc.nodes[c].tag == "img" { most } else { std.f64.max(least, std.f64.min(most, room)) }
+        }
+    }
+}
+
+priv fn height_at(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fonts: view Fonts, mut p: Page, i: u64, w: f64) -> f64 {
+    let s = styles[i]
+    if s.height is .Px(h) { return h }
+    let (known, before) = p.heights[i]
+    if known == w { return before }
+    let node = doc.nodes[i]
+    let kids = p.flow[i].clone()
+    let h = if node.tag.is_empty() {
+        let t = fitted(node.text, s, fonts.of(s), w)
+        t.lines.len().to_f64() * t.size.to_f64() * s.line_height
+    } else if node.tag == "img" {
+        let natural = images[i]
+        if natural.w > 0.0 { std.f64.min(w * natural.h / natural.w, MAX_IMAGE) } else { 0.0 }
+    } else {
+        let inner = std.f64.max(0.0, w - across(s.padding))
+        let row = is_row(s)
+        let widths = if row { row_widths(doc, styles, p, i, inner) } else { [stacked_width(doc, styles, p, i, c, inner) for c in kids] }
+        let sum: f64 = if row { 0.0 } else { gaps(s, kids.len()) }
+        for k in 0..kids.len() {
+            let c = kids[k]
+            let tall = height_at(doc, styles, images, fonts, mut p, c, widths[k]) + along(styles[c].margin)
+            sum = if row { std.f64.max(sum, tall) } else { sum + tall }
+        }
+        sum + along(s.padding)
+    }
+    p.heights[i] = (w, h)
+    h
+}
+
+/// Where the first item starts and what goes between items, for `free` pixels left over by `n` of them.
+priv fn spread(how: Align, free: f64, n: u64) -> (f64, f64) {
+    match how {
+        .Center => (free / 2.0, 0.0),
+        .End => (free, 0.0),
+        .Between if n > 1 && free > 0.0 => (0.0, free / (n - 1).to_f64()),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// The distance from the near edge that `near` or `far` asks for, in `room` pixels; `rest` when neither does.
+priv fn held(near: Length, far: Length, room: f64, rest: f64) -> f64 {
+    if near is .Px(a) { return a }
+    if far is .Px(b) { room - b } else { rest }
+}
+
+/// The size between two insets, when both are there.
+priv fn between_insets(near: Length, far: Length, room: f64) -> Option<f64> {
+    if near is .Px(a) {
+        if far is .Px(b) { return .Some(std.f64.max(0.0, room - a - b)) }
+    }
+    .None
+}
+
+/// Places an absolute node in the box of its anchor, or at (x, y) where it says nothing.
+priv fn float(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fonts: view Fonts, mut p: Page, i: u64, x: f64, y: f64) {
+    let s = styles[i]
+    let up = doc.nodes[i].parent
+    while up > 0 && !styles[up].anchor { up = doc.nodes[up].parent }
+    let (ax, ay, aw, ah) = (p.spots[up].x, p.spots[up].y, p.spots[up].w, p.spots[up].h)
+    let (roomy, tall) = (std.f64.max(0.0, aw - across(s.margin)), std.f64.max(0.0, ah - along(s.margin)))
+    let (least, most) = p.widths[i]
+    let set: Option<f64> = match s.height {
+        .Px(h) => .Some(h),
+        .Part(k) => .Some(k * ah),
+        .Auto => between_insets(s.inset[0], s.inset[2], tall),
+    }
+    let w = match s.width {
+        .Px(v) => v,
+        .Part(k) => k * aw,
+        .Auto => {
+            if between_insets(s.inset[3], s.inset[1], roomy) is .Some(v) { v }
+            else if doc.nodes[i].tag == "img" {
+                let size = images[i]
+                if set is .Some(h) { if size.h > 0.0 { h * size.w / size.h } else { 0.0 } } else { most }
+            } else {
+                let taken = held(s.inset[3], .Auto, 0.0, 0.0) + if s.inset[1] is .Px(v) { v } else { 0.0 }
+                std.f64.max(least, std.f64.min(most, roomy - taken))
+            }
+        }
+    }
+    let h = if set is .Some(v) { v } else { height_at(doc, styles, images, fonts, mut p, i, w) }
+    let left = held(s.inset[3], s.inset[1], roomy, x - ax)
+    let top = held(s.inset[0], s.inset[2], tall, y - ay)
+    // measured from the far edge, the near one is a size further back
+    let back = if s.inset[3] is .Auto && s.inset[1] is .Px(_) { w } else { 0.0 }
+    let rise = if s.inset[0] is .Auto && s.inset[2] is .Px(_) { h } else { 0.0 }
+    settle(doc, styles, images, fonts, mut p, i, (ax + left - back + s.margin[3], ay + top - rise + s.margin[0], w, h))
+}
+
+/// How far `position: relative` moves a node.
+priv fn nudge(s: Style) -> (f64, f64) {
+    if !s.anchor { return (0.0, 0.0) }
+    (held(s.inset[3], s.inset[1], 0.0, 0.0), held(s.inset[0], s.inset[2], 0.0, 0.0))
+}
+
+priv fn settle(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fonts: view Fonts, mut p: Page, i: u64, box: (f64, f64, f64, f64)) {
+    let (x, y, w, h) = box
+    let s = styles[i]
+    let node = doc.nodes[i]
+    let spot = Spot { x, y, w, h }
+    if node.tag.is_empty() {
+        let t = fitted(node.text, s, fonts.of(s), w)
+        spot.size = t.size.to_f64()
+        spot.lines = t.lines.clone()
+    }
+    p.spots[i] = move spot
+    let kids = p.flow[i].clone()
+    let n = kids.len()
+    let (left, top) = (x + s.padding[3], y + s.padding[0])
+    let inner = std.f64.max(0.0, w - across(s.padding))
+    let tall = std.f64.max(0.0, h - along(s.padding))
+    let row = is_row(s)
+    let widths = if row { row_widths(doc, styles, p, i, inner) } else { [stacked_width(doc, styles, p, i, c, inner) for c in kids] }
+    let heights: Vec<f64> = []
+    for k in 0..n {
+        let c = kids[k]
+        let stretches = row && s.align == .Stretch
+        heights.push(match styles[c].height {
+            .Px(v) => v,
+            .Part(part) => part * tall,
+            .Auto if stretches => std.f64.max(0.0, tall - along(styles[c].margin)),
+            .Auto => height_at(doc, styles, images, fonts, mut p, c, widths[k]),
+        })
+    }
+    let free = (if row { inner } else { tall }) - gaps(s, n)
+    for k in 0..n {
+        let m = styles[kids[k]].margin
+        free -= if row { widths[k] + across(m) } else { heights[k] + along(m) }
+    }
+    if s.flex && s.column && free > 0.0 {
+        let grow = [if styles[c].height is .Auto { styles[c].grow } else { 0.0 } for c in kids]
+        let room = free
+        for k in 0..n {
+            if grow[k] > 0.0 { room += heights[k] }
+        }
+        let shared = share(room, grow, heights)
+        for k in 0..n {
+            if grow[k] > 0.0 {
+                free -= shared[k] - heights[k]
+                heights[k] = shared[k]
+            }
+        }
+    }
+    let (start, between): (f64, f64) = if s.flex { spread(s.justify, free, n) } else { (0.0, 0.0) }
+    let at = start
+    for k in 0..n {
+        let c = kids[k]
+        let m = styles[c].margin
+        let step = between + if s.flex { s.gap } else { 0.0 }
+        let (dx, dy) = nudge(styles[c])
+        if row {
+            let (off, _) = spread(s.align, tall - heights[k] - along(m), 1)
+            settle(doc, styles, images, fonts, mut p, c, (left + at + m[3] + dx, top + off + m[0] + dy, widths[k], heights[k]))
+            at += widths[k] + across(m) + step
+        } else {
+            let (off, _): (f64, f64) = if s.flex { spread(s.align, inner - widths[k] - across(m), 1) } else { (0.0, 0.0) }
+            settle(doc, styles, images, fonts, mut p, c, (left + off + m[3] + dx, top + at + m[0] + dy, widths[k], heights[k]))
+            at += heights[k] + along(m) + step
+        }
+    }
+    for c in node.children {
+        if styles[c].absolute { float(doc, styles, images, fonts, mut p, c, left, top) }
+    }
+}
+
+/// Places every node. `images` has the natural size of each one, 0 × 0 for those that aren't images.
+pub fn arrange(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fonts: view Fonts) -> Vec<Spot> {
+    let n = doc.nodes.len()
+    let flow: Vec<Vec<u64>> = []
+    for node in doc.nodes {
+        let kids: Vec<u64> = []
+        for c in node.children {
+            if !styles[c].absolute && doc.nodes[c].tag != "hemog-wall" { kids.push(c) }
+        }
+        flow.push(move kids)
+    }
+    let widths: Vec<(f64, f64)> = Vec.filled(n, (0.0, 0.0))
+    for back in 1..n + 1 {
+        let i = n - back
+        widths[i] = wanted(doc, styles, images, fonts, flow, i, widths)
+    }
+    let p = Page { widths: move widths, heights: Vec.filled(n, (-1.0, 0.0)), spots: [Spot {} for _ in 0..n], flow: move flow }
+    settle(doc, styles, images, fonts, mut p, 0, (0.0, 0.0, W.to_f64(), H.to_f64()))
+    move p.spots
+}

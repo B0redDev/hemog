@@ -1,0 +1,350 @@
+namespace hemog
+
+// Drawing a template: `stage` reads and places everything, the caller draws the pictures and the wall
+// as its platform allows, and `compose` paints it all.
+
+/// Parts before the photos: the card, two bold fonts, the logo, the backdrop, two regular fonts.
+const FIXED: u64 = 7
+
+const MAX_CLIPS: u64 = 16
+
+pub struct Scene {
+    priv parts: Vec<Part>
+    priv card: Card
+    priv doc: Doc
+    priv styles: Vec<Style>
+    priv spots: Vec<Spot>
+    priv fonts: Fonts
+    /// The nodes that show an image.
+    pub pictures: Vec<u64>
+    pub wall: Option<Plan>
+    priv complete: bool
+}
+
+/// The part of the frame an `src` points to.
+priv fn source(src: str, card: view Card, parts: view Vec<Part>) -> Part fails { BadInput } {
+    if src == "logo" { return parts[3] }
+    if src == "backdrop" { return parts[4] }
+    let n = std.num.parse_u64(src[6..]) ?? MAX_HTML
+    if src.starts_with("photo:") && n < card.items.len() { return card.items[n].photo }
+    let extra = parts.len() - FIXED - card.items.len()
+    if src.starts_with("image:") && n < extra { return parts[FIXED + card.items.len() + n] }
+    fail BadInput { reason: "there is no $src" }
+}
+
+priv fn is_svg(file: [u8]) -> bool {
+    image.probe(file, image.Caps.default()) is .None && std.bytes.find(file, 0, file.len(), b"<svg") < file.len()
+}
+
+priv fn natural(file: [u8]) -> Size fails { image.Error, svg.Error } {
+    if is_svg(file) {
+        let whole = svg.render(file, 0, 0)?
+        return Size { w: whole.width.to_f64(), h: whole.height.to_f64() }
+    }
+    let info = image.inspect(file, image.Caps.default())?
+    let (w, h) = (info.w.to_f64(), info.h.to_f64())
+    if info.format is .Jpeg && orientation(file) >= 5 { Size { w: h, h: w } } else { Size { w, h } }
+}
+
+/// Decodes any image to cover w × h.
+priv fn drawn(file: [u8], w: u32, h: u32) -> image.Image fails { image.Error, svg.Error } {
+    if !is_svg(file) { return cover_clear(file, w, h)? }
+    let size = natural(file)?
+    let k = std.f64.max(w.to_f64() / size.w, h.to_f64() / size.h)
+    let whole = svg.render(file, std.f64.max(1.0, (size.w * k).round()).to_u64(), std.f64.max(1.0, (size.h * k).round()).to_u64())?
+    crop(image.Image { w: whole.width.to_u32(), h: whole.height.to_u32(), pixels: move whole.pixels }, w, h)?
+}
+
+/// What every template can show, as JSON.
+priv fn basics(card: view Card, input: [u8], parts: view Vec<Part>) -> str {
+    let list = ""
+    let cover = ""
+    for i in 0..card.items.len() {
+        let item = card.items[i]
+        let photo = ""
+        if image.probe(input[item.photo.from..item.photo.to], image.Caps.default()) is .Some(_) { photo = "photo:$i" }
+        if cover.is_empty() { cover = photo.clone() }
+        if i > 0 { list.push(",") }
+        let (title, badge) = (std.json.encode(item.title), std.json.encode(item.badge))
+        list.push("{\"title\":$title,\"badge\":$badge,\"photo\":\"$photo\"}")
+    }
+    let logo = if parts[3].to > parts[3].from { "logo" } else { "" }
+    let backdrop = if parts[4].to > parts[4].from { "backdrop" } else { "" }
+    "{\"title\":${std.json.encode(card.title)},\"cover\":\"$cover\",\"logo\":\"$logo\",\"backdrop\":\"$backdrop\",\"items\":[$list]}"
+}
+
+/// Reads and places everything of a frame that has a template. None when it has none.
+pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
+    let parts = split(input)?
+    let json = input[parts[0].from..parts[0].to]
+    let html = try {
+        let c = std.json.Cursor.new(json)
+        let template = c.str_or("template", "")?
+        if template.is_empty() { return .None }
+        if parts.len() < FIXED { fail BadInput { reason: "a template's frame needs two more fonts" } }
+        let card = parse(json, parts.view_of()[FIXED..])?
+        expand(template, c.field("data")?.raw()?, basics(card, input, parts))?
+    } catch {
+        std.json.Bad { at, .. } => fail BadInput { reason: "bad card JSON at byte $at" }
+        BadInput { reason } => fail BadInput { reason }
+    }
+    let card = parse(json, parts.view_of()[FIXED..])?
+    let own = if parts[5].from == parts[5].to { parts[1] } else { parts[5] }
+    let fonts = Fonts { regular: faces_of(input, own, parts[6])?, bold: faces_of(input, parts[1], parts[2])? }
+    let doc = parse_html(html)?
+    let styles = computed(doc, Palette { background: card.background, text: card.text, accent: card.accent })?
+    let complete = true
+    for item in card.items {
+        if image.probe(input[item.photo.from..item.photo.to], image.Caps.default()) is .None { complete = false }
+    }
+    let sizes: Vec<Size> = []
+    let wall: Option<Plan> = .None
+    for i in 0..doc.nodes.len() {
+        if styles[i].upper { doc.nodes[i].text = doc.nodes[i].text.upper() }
+        let size = Size {}
+        let src = doc.nodes[i].src.clone()
+        if !src.is_empty() {
+            let part = source(src, card, parts)?
+            let file = input[part.from..part.to]
+            if src == "logo" {
+                // like the wall's: at most 520 × 64 unless the template says otherwise
+                let mark = logo(file)?
+                size = Size { w: mark.w.to_f64(), h: mark.h.to_f64() }
+            } else {
+                size = try { natural(file)? } catch {
+                    _ => {
+                        complete = false
+                        Size {}
+                    }
+                }
+            }
+        }
+        sizes.push(size)
+        if doc.nodes[i].tag == "hemog-wall" {
+            let shown = card.clone()
+            shown.landscape = doc.nodes[i].shape == "landscape"
+            let hung = hang(input, parts.clone(), move shown, faces_of(input, parts[1], parts[2])?)
+            if hung.places.len() > 0 { wall = .Some(move hung) }
+        }
+    }
+    let spots = arrange(doc, styles, sizes, fonts)
+    let pictures: Vec<u64> = []
+    for i in 0..spots.len() {
+        let (x, y, w, h) = snapped(spots[i])
+        if sizes[i].w <= 0.0 || w < 1.0 || h < 1.0 || x >= W.to_f64() || y >= H.to_f64() || x + w <= 0.0 || y + h <= 0.0 { continue }
+        if w > MAX_IMAGE || h > MAX_IMAGE { fail BadInput { reason: "an image can be drawn at most ${MAX_IMAGE.to_i64()}px wide and tall" } }
+        pictures.push(i)
+    }
+    .Some(Scene {
+        parts: move parts, card: move card, doc: move doc, styles: move styles, spots: move spots, fonts: move fonts,
+        pictures: move pictures, wall: move wall, complete,
+    })
+}
+
+/// A box on whole pixels: x, y, width, height.
+priv fn snapped(spot: view Spot) -> (f64, f64, f64, f64) {
+    let (x, y) = (spot.x.round(), spot.y.round())
+    (x, y, (spot.x + spot.w).round() - x, (spot.y + spot.h).round() - y)
+}
+
+/// Decodes and scales a picture. None when it can't be read.
+pub fn Scene.picture(s: view Scene, input: [u8], k: u64) -> Option<image.Image> {
+    let i = s.pictures[k]
+    let (_, _, w, h) = snapped(s.spots[i])
+    try {
+        let part = source(s.doc.nodes[i].src, s.card, s.parts)?
+        .Some(drawn(input[part.from..part.to], w.to_u32(), h.to_u32())?)
+    } catch { _ => .None }
+}
+
+priv fn rounded(x: f64, y: f64, w: f64, h: f64, radius: Length) -> svg.PathBuf {
+    let path = svg.path_buf_new(16)
+    let (rx, ry): (f64, f64) = match radius {
+        .Auto => (0.0, 0.0),
+        .Px(r) => {
+            let least = std.f64.min(r, std.f64.min(w, h) / 2.0)
+            (least, least)
+        }
+        .Part(k) => (std.f64.min(k, 0.5) * w, std.f64.min(k, 0.5) * h),
+    }
+    if w > 0.0 && h > 0.0 { svg.build_rect_path(mut path, x, y, w, h, rx, ry) }
+    path
+}
+
+priv fn is_square(radius: Length) -> bool {
+    match radius {
+        .Auto => true,
+        .Px(r) | .Part(r) => r <= 0.0,
+    }
+}
+
+/// How much of each pixel of the card a path covers, inside `within` when there is one.
+priv fn coverage(path: svg.PathBuf, within: view Vec<u8>) -> Vec<u8> {
+    let mask = Sheet.new(W, H, Vec.filled(W * H * 4, 0))
+    mask.fill(path, WHITE)
+    let out: Vec<u8> = Vec.with_capacity(W * H)
+    for i in 0..W * H {
+        let own = mask.canvas.pixels[i * 4 + 3]
+        out.push(if within.len() == 0 || own == 0 { own } else { div255(own.to_u32() * within[i].to_u32()) })
+    }
+    out
+}
+
+/// The visible part of a box: left, top, right, bottom on the card.
+priv fn visible(x: f64, y: f64, w: f64, h: f64) -> (u64, u64, u64, u64) {
+    let (wide, tall) = (W.to_f64(), H.to_f64())
+    (std.f64.clamp(x, 0.0, wide).to_u64(), std.f64.clamp(y, 0.0, tall).to_u64(),
+        std.f64.clamp(x + w, 0.0, wide).to_u64(), std.f64.clamp(y + h, 0.0, tall).to_u64())
+}
+
+/// Lays colors on a box of the canvas, through a mask of the whole card when there is one.
+@inline
+priv fn stamp(mut canvas: Vec<u8>, area: (u64, u64, u64, u64), mask: view Vec<u8>, color: (u64, u64) -> u32) {
+    for y in area.1..area.3 {
+        for x in area.0..area.2 {
+            let cover = if mask.len() == 0 { 255u32 } else { mask[y * W + x].to_u32() }
+            if cover == 0 { continue }
+            let c = color(x, y)
+            let alpha = div255(cover * (c >> 24)).to_u32()
+            let at = (y * W + x) * 4
+            canvas[at] = mix(canvas[at], c & 255, alpha)
+            canvas[at + 1] = mix(canvas[at + 1], (c >> 8) & 255, alpha)
+            canvas[at + 2] = mix(canvas[at + 2], (c >> 16) & 255, alpha)
+        }
+    }
+}
+
+const SHADES: u64 = 1024
+
+/// The colors of a gradient from start to end. They blend premultiplied, so that fading out doesn't turn grey.
+priv fn shades(g: Gradient) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(SHADES)
+    let k: u64 = 0
+    for i in 0..SHADES {
+        let t = i.to_f64() / (SHADES - 1).to_f64()
+        while k + 2 < g.count && t > g.stops[k + 1].at { k += 1 }
+        let (a, b) = (g.stops[k], g.stops[k + 1])
+        let long = b.at - a.at
+        let part = if t <= a.at { 0.0 } else if t >= b.at || long <= 0.0 { 1.0 } else { (t - a.at) / long }
+        let (alpha_a, alpha_b) = ((a.color >> 24).to_f64() * (1.0 - part), (b.color >> 24).to_f64() * part)
+        let alpha = alpha_a + alpha_b
+        let c: u32 = alpha.round().to_u32() << 24
+        if alpha > 0.0 {
+            for i in 0..3u32 {
+                let v = (((a.color >> (i * 8)) & 255).to_f64() * alpha_a + ((b.color >> (i * 8)) & 255).to_f64() * alpha_b) / alpha
+                c = c | (v.round().to_u32() << (i * 8))
+            }
+        }
+        out.push(c)
+    }
+    out
+}
+
+priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64), mask: view Vec<u8>) {
+    let (x, y, w, h) = box
+    // towards a corner, the middle line goes through the other two
+    let (gx, gy): (f64, f64) = if g.corner { (g.dx * h, g.dy * w) } else { (g.dx, g.dy) }
+    let norm = std.f64.hypot(gx, gy)
+    if norm <= 0.0 { return }
+    let (dx, dy) = (gx / norm, gy / norm)
+    let long = std.f64.max(1.0, (w * dx).abs() + (h * dy).abs())
+    let colors = shades(g)
+    let start = 0.5 - ((x + w / 2.0) * dx + (y + h / 2.0) * dy) / long
+    stamp(mut canvas, visible(x, y, w, h), mask) { px, py =>
+        let t = start + ((px.to_f64() + 0.5) * dx + (py.to_f64() + 0.5) * dy) / long
+        colors[(std.f64.clamp(t, 0.0, 1.0) * (SHADES - 1).to_f64()).round().to_u64()]
+    }
+}
+
+priv fn premultiplied(c: u32) -> u32 {
+    let a = c >> 24
+    if a == 255 { return c }
+    let out = a << 24
+    for i in 0..3u32 { out = out | (div255(((c >> (i * 8)) & 255) * a).to_u32() << (i * 8)) }
+    out
+}
+
+/// Fills a path, through a mask when there is one.
+priv fn fill_path(mut sheet: Sheet, path: svg.PathBuf, color: u32, mask: view Vec<u8>) {
+    if color >> 24 == 0 { return }
+    if mask.len() == 0 {
+        sheet.fill(path, premultiplied(color))
+        return
+    }
+    let through = coverage(path, mask)
+    stamp(mut sheet.canvas.pixels, (0, 0, W, H), through) { _, _ => color }
+}
+
+/// Paints the card. `pictures` are those of `Scene.picture`, `wall` the tilted layer, and `whole` whether all its
+/// photos could be read.
+pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image.Image>>, move wall: Vec<u8>, whole: bool) -> Drawn fails { BadInput } {
+    let complete = s.complete && whole
+    let sheet = Sheet.new(W, H, ground(s.card.background, input[s.parts[4].from..s.parts[4].to])?)
+    let next: u64 = 0
+    // each box that clips has a mask; 0 is no mask
+    let masks: Vec<Vec<u8>> = [[]]
+    let inside: Vec<u64> = Vec.filled(s.spots.len(), 0)
+    // in document order: later elements go over earlier ones
+    for i in 0..s.spots.len() {
+        let spot = s.spots[i]
+        let style = s.styles[i]
+        let within = inside[i]
+        let (x, y, w, h) = snapped(spot)
+        let below = within
+        if style.clip && i > 0 {
+            if masks.len() > MAX_CLIPS { fail BadInput { reason: "overflow: hidden works on at most $MAX_CLIPS elements" } }
+            let mask = coverage(rounded(x, y, w, h, style.radius), masks[within])
+            masks.push(move mask)
+            below = masks.len() - 1
+        }
+        for c in s.doc.nodes[i].children { inside[c] = below }
+        if style.background >> 24 > 0 { fill_path(mut sheet, rounded(x, y, w, h, style.radius), style.background, masks[within]) }
+        let pictured = next < s.pictures.len() && s.pictures[next] == i
+        if style.gradient.count > 0 || pictured {
+            let own: Vec<u8> = if is_square(style.radius) { [] } else { coverage(rounded(x, y, w, h, style.radius), masks[within]) }
+            let mask = if own.len() > 0 { own } else { masks[within].clone() }
+            if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask) }
+            if pictured {
+                if pictures[next] is .Some(photo) {
+                    let (left, top) = (x.to_i64(), y.to_i64())
+                    let wide = photo.w.to_i64()
+                    let pixels: [u8] = photo.pixels.view_of()
+                    stamp(mut sheet.canvas.pixels, visible(x, y, w, h), mask) { px, py =>
+                        std.bytes.load_u32_le(pixels, (((py.to_i64() - top) * wide + px.to_i64() - left) * 4).to_u64())
+                    }
+                } else { complete = false }
+                next += 1
+            }
+        }
+        if s.doc.nodes[i].tag == "hemog-wall" {
+            if s.wall is .Some(p) {
+                // the photos fade into the plain color under them
+                let own = s.styles[0].background
+                let laps: Vec<u64> = []
+                try { p.lay(mut sheet.canvas.pixels, std.mem.take(mut wall), if own >> 24 == 255 { own } else { s.card.background }, mut laps)? } catch {
+                    _ => fail BadInput { reason: "could not draw the wall" }
+                }
+                complete = complete && p.complete
+            }
+        }
+        if spot.lines.len() == 0 { continue }
+        let faces = s.fonts.of(style)
+        let leading = spot.size * style.line_height
+        let (up, down) = faces.extent(spot.size)
+        let path = svg.path_buf_new(256)
+        for k in 0..spot.lines.len() {
+            let (off, _) = spread(style.text_align, spot.w - faces.width(spot.lines[k], spot.size), 1)
+            let baseline = (spot.y + leading * k.to_f64() + (leading - up - down) / 2.0 + up).round()
+            let at = spot.x + off
+            for c in spot.lines[k].chars() {
+                faces.outline(c, at, baseline, spot.size, mut path)
+                at += faces.advance(c, spot.size)
+            }
+        }
+        fill_path(mut sheet, path, style.color, masks[within])
+    }
+    try {
+        let canvas = image.Image { w: W.to_u32(), h: H.to_u32(), pixels: move sheet.canvas.pixels }
+        Drawn { jpeg: image.jpeg_encode_420(canvas, s.card.quality)?, complete }
+    } catch { _ => fail BadInput { reason: "could not encode the card" } }
+}

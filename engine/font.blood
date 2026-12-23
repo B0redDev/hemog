@@ -261,3 +261,11 @@ pub fn Faces.caps(f: view Faces, size: f64) -> f64 {
     if outline_at(font, glyph(font, 'H')) is .Some(at) { be16s(font.data.view_of(), at + 8).to_f64() * size / font.upm }
     else { size * 0.7 }
 }
+
+/// How far the font reaches above and below the baseline, in pixels.
+pub fn Faces.extent(f: view Faces, size: f64) -> (f64, f64) {
+    let font = if f.brand is .Some(own) { own } else { f.fallback }
+    let d = font.data.view_of()
+    let at = table(d, b"hhea") ?? 0
+    (be16s(d, at + 4).to_f64() * size / font.upm, (0 - be16s(d, at + 6)).to_f64() * size / font.upm)
+}
