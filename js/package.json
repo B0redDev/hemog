@@ -1,18 +1,22 @@
 {
   "name": "hemog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Photo-rich Open Graph images, fast. An engine written in Blood, compiled to WebAssembly.",
-  "keywords": ["open-graph", "og-image", "social-cards", "astro", "withastro", "cloudflare-workers", "wasm"],
+  "keywords": ["open-graph", "og-image", "social-cards", "astro", "withastro", "emdash", "emdash-plugin", "cloudflare-workers", "wasm"],
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/B0redDev/hemog.git", "directory": "js" },
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": { "types": "./index.d.ts", "workerd": "./workerd.js", "default": "./index.js" },
-    "./astro": { "types": "./astro.d.ts", "default": "./astro.js" }
+    "./astro": { "types": "./astro.d.ts", "default": "./astro.js" },
+    "./emdash": { "types": "./emdash.d.ts", "default": "./emdash.js" }
   },
   "files": ["*.js", "*.d.ts", "dist"],
   "engines": { "node": ">=20" },
+  "peerDependencies": { "emdash": ">=1.0.0" },
+  "peerDependenciesMeta": { "emdash": { "optional": true } },
+  "devDependencies": { "emdash": "^1.8.0" },
   "scripts": {
     "build": "node build.mjs",
     "prepack": "node build.mjs",

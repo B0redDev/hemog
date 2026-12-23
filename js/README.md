@@ -14,6 +14,13 @@ export const GET = card(() => ({
 ```
 
 ```js
+// EmDash: astro.config.mjs. Every page without a social image gets a card.
+import { hemog } from "hemog/emdash";
+
+emdash({ plugins: [hemog({ brand: { logo: "src/logo.svg" } })] });
+```
+
+```js
 // anywhere else
 import { wall } from "hemog";
 

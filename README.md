@@ -62,7 +62,20 @@ export const GET = card(() => ({
 
 Then `<meta property="og:image" content={new URL("/og.jpg", Astro.site)} />`. A `photo` is an imported image, a URL or the encoded bytes. It works in static builds and on demand; for a card per page, add `getStaticPaths` to a `[slug].jpg.ts` and read `params` in the function. There is a whole site in [`examples/astro`](https://github.com/B0redDev/hemog/tree/main/examples/astro).
 
-On Cloudflare, prefer static builds. Drawing on demand takes more CPU time than the free plan allows, and a Worker's 128 MB of memory is tight for photos much larger than 1920×1080.
+On Cloudflare, prefer static builds. Drawing on demand, which the EmDash plugin does, takes more CPU time than the free plan allows, and a Worker's 128 MB of memory is tight for photos much larger than 1920×1080.
+
+## EmDash
+
+```js
+// astro.config.mjs
+import { hemog } from "hemog/emdash";
+
+emdash({ plugins: [hemog({ brand: { logo: "src/logo.svg", accent: "#fa4b2a" } })] });
+```
+
+Every page without a social image gets a card: a post or a page has its own title over its photo and the latest ones, and the home page and the archives have the site's name over the latest posts. An image chosen in the SEO panel, or passed by the theme, always wins. The layout must render `<EmDashHead>`, as EmDash's templates do.
+
+`collections` says where the photos of the site's card come from, `["posts"]` by default. Photos must be JPEG, PNG, WebP or GIF, up to 8 MB, in the site's own media library. What a card says comes from published entries, never from its URL. The card replaces the default social image of the site settings.
 
 ## JavaScript
 
