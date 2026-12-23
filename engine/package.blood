@@ -1,0 +1,6 @@
+Package {
+    name: "hemog"
+    version: "0.1.0"
+    entry: "hemog.main"
+    deps: [Dep { name: "image", source: .Blood }, Dep { name: "svg", source: .Blood }]
+}

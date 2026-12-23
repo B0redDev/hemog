@@ -1,0 +1,263 @@
+namespace hemog
+
+/// A TrueType font. Of a variable font, the default instance; `CFF ` outlines are not supported.
+pub struct Font {
+    priv data: Vec<u8>
+    priv glyf: u64
+    priv loca: u64
+    priv long_loca: bool
+    priv hmtx: u64
+    priv cmap: u64
+    priv metrics: u64
+    priv upm: f64
+}
+
+priv fn be16(d: [u8], at: u64) -> u64 { std.bytes.load_u16_be(d, at).to_u64() }
+
+priv fn be16s(d: [u8], at: u64) -> i64 { std.bytes.load_u16_be(d, at).to_i16().to_i64() }
+
+priv fn be32(d: [u8], at: u64) -> u64 { std.bytes.load_u32_be(d, at).to_u64() }
+
+priv fn table(d: [u8], tag: [u8]) -> u64 fails { BadInput } {
+    for i in 0..be16(d, 4) {
+        let at = 12 + i * 16
+        if d[at..at + 4].eq(tag) { return be32(d, at + 8) }
+    }
+    fail BadInput { reason: "a font needs TrueType outlines (.ttf)" }
+}
+
+pub fn Font.parse(move data: Vec<u8>) -> Font fails { BadInput } {
+    let d = data.view_of()
+    if d.len() < 12 || be32(d, 0) != 0x00010000 { fail BadInput { reason: "a font needs TrueType outlines (.ttf)" } }
+    let head = table(d, b"head")?
+    let cmaps = table(d, b"cmap")?
+    let cmap: u64 = 0
+    for i in 0..be16(d, cmaps + 2) {
+        let sub = cmaps + be32(d, cmaps + 4 + i * 8 + 4)
+        let format = be16(d, sub)
+        // 12 covers every plane, 4 only the first
+        if format == 12 || (format == 4 && (cmap == 0 || be16(d, cmap) != 12)) { cmap = sub }
+    }
+    if cmap == 0 { fail BadInput { reason: "a font without a Unicode character map" } }
+    let glyf = table(d, b"glyf")?
+    let loca = table(d, b"loca")?
+    let hmtx = table(d, b"hmtx")?
+    let metrics = be16(d, table(d, b"hhea")? + 34)
+    let upm = be16(d, head + 18).to_f64()
+    let long_loca = be16(d, head + 50) != 0
+    Font { data: move data, glyf, loca, long_loca, hmtx, cmap, metrics, upm }
+}
+
+/// The glyph of a character, 0 when the font has none.
+priv fn glyph(f: view Font, c: u32) -> u64 {
+    let d = f.data.view_of()
+    let cp = c.to_u64()
+    if be16(d, f.cmap) == 12 {
+        let low: u64 = 0
+        let high = be32(d, f.cmap + 12)
+        while low < high {
+            let middle = (low + high) / 2
+            let at = f.cmap + 16 + middle * 12
+            if cp < be32(d, at) { high = middle } else if cp > be32(d, at + 4) { low = middle + 1 }
+            else { return be32(d, at + 8) + cp - be32(d, at) }
+        }
+        return 0
+    }
+    let seg2 = be16(d, f.cmap + 6)
+    let ends = f.cmap + 14
+    let i: u64 = 0
+    while i < seg2 {
+        if be16(d, ends + i) >= cp {
+            let start = be16(d, ends + seg2 + 2 + i)
+            if start > cp { return 0 }
+            let delta = be16(d, ends + seg2 * 2 + 2 + i)
+            let range_at = ends + seg2 * 3 + 2 + i
+            let range = be16(d, range_at)
+            if range == 0 { return (cp + delta) & 0xffff }
+            let g = be16(d, range_at + range + (cp - start) * 2)
+            return if g == 0 { 0 } else { (g + delta) & 0xffff }
+        }
+        i += 2
+    }
+    0
+}
+
+/// Where a glyph's outline is, `.None` for one without ink.
+priv fn outline_at(f: view Font, g: u64) -> Option<u64> {
+    let d = f.data.view_of()
+    let (from, to) = if f.long_loca { (be32(d, f.loca + g * 4), be32(d, f.loca + g * 4 + 4)) }
+        else { (be16(d, f.loca + g * 2) * 2, be16(d, f.loca + g * 2 + 2) * 2) }
+    if from == to { .None } else { .Some(f.glyf + from) }
+}
+
+@derive(Copy)
+priv struct Pt { x: f64, y: f64, on: bool }
+
+priv fn mid(a: Pt, b: Pt) -> Pt { Pt { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, on: true } }
+
+/// Reads the x or y coordinates of a simple glyph and returns the offset after them.
+priv fn coords(d: [u8], flags: [u8], at_in: u64, short: u8, same: u8, mut out: Vec<i64>) -> u64 {
+    let at = at_in
+    let v: i64 = 0
+    for flag in flags {
+        if flag & short != 0 {
+            let b = d[at].to_i64()
+            v += if flag & same != 0 { b } else { 0 - b }
+            at += 1
+        } else if flag & same == 0 {
+            v += be16s(d, at)
+            at += 2
+        }
+        out.push(v)
+    }
+    at
+}
+
+/// Appends a glyph to `path`; `tf` maps font units to pixels.
+priv fn trace(f: view Font, g: u64, tf: svg.Transform, depth: u64, mut path: svg.PathBuf) {
+    let .Some(at) = outline_at(f, g) else { return }
+    let d = f.data.view_of()
+    let contours = be16s(d, at)
+    if contours < 0 {
+        if depth < 6 { compose(f, at + 10, tf, depth, mut path) }
+        return
+    }
+    if contours == 0 { return }
+    let nc = contours.to_u64()
+    let n = be16(d, at + 10 + (nc - 1) * 2) + 1
+    let p = at + 10 + nc * 2
+    p += 2 + be16(d, p)
+    let flags: Vec<u8> = Vec.with_capacity(n)
+    while flags.len() < n {
+        let flag = d[p]
+        p += 1
+        flags.push(flag)
+        if flag & 8 != 0 {
+            for _ in 0..d[p] { flags.push(flag) }
+            p += 1
+        }
+    }
+    let xs: Vec<i64> = Vec.with_capacity(n)
+    let ys: Vec<i64> = Vec.with_capacity(n)
+    p = coords(d, flags, p, 2, 16, mut xs)
+    let _ = coords(d, flags, p, 4, 32, mut ys)
+    let pts: Vec<Pt> = Vec.with_capacity(n)
+    for i in 0..n {
+        let q = tf.apply(xs[i].to_f64(), ys[i].to_f64())
+        pts.push(Pt { x: q.x, y: q.y, on: flags[i] & 1 != 0 })
+    }
+    let first: u64 = 0
+    for i in 0..nc {
+        let end = be16(d, at + 10 + i * 2) + 1
+        if end > first + 1 { contour(pts.view_of()[first..end], mut path) }
+        first = end
+    }
+}
+
+priv fn f2dot14(d: [u8], at: u64) -> f64 { be16s(d, at).to_f64() / 16384.0 }
+
+/// A glyph made of others, such as an accented letter.
+priv fn compose(f: view Font, at_in: u64, tf: svg.Transform, depth: u64, mut path: svg.PathBuf) {
+    let d = f.data.view_of()
+    let at = at_in
+    loop {
+        let flags = be16(d, at)
+        let part = be16(d, at + 2)
+        at += 4
+        let (dx, dy) = if flags & 1 != 0 { (be16s(d, at), be16s(d, at + 2)) }
+            else { (d[at].to_i8().to_i64(), d[at + 1].to_i8().to_i64()) }
+        at += if flags & 1 != 0 { 4 } else { 2 }
+        let (a, b, c, e) = (1.0f64, 0.0f64, 0.0f64, 1.0f64)
+        if flags & 8 != 0 {
+            a = f2dot14(d, at)
+            e = a
+            at += 2
+        } else if flags & 0x40 != 0 {
+            a = f2dot14(d, at)
+            e = f2dot14(d, at + 2)
+            at += 4
+        } else if flags & 0x80 != 0 {
+            a = f2dot14(d, at)
+            b = f2dot14(d, at + 2)
+            c = f2dot14(d, at + 4)
+            e = f2dot14(d, at + 6)
+            at += 8
+        }
+        // without ARGS_ARE_XY the arguments are point numbers to align: rare, left at the origin
+        let xy = flags & 2 != 0
+        let inner = svg.Transform { a, b, c, d: e, e: if xy { dx.to_f64() } else { 0.0 }, f: if xy { dy.to_f64() } else { 0.0 } }
+        trace(f, part, svg.tf_mul(tf, inner), depth + 1, mut path)
+        if flags & 0x20 == 0 { break }
+    }
+}
+
+priv fn contour(pts: [Pt], mut path: svg.PathBuf) {
+    let n = pts.len()
+    let start = if pts[0].on { pts[0] } else if pts[n - 1].on { pts[n - 1] } else { mid(pts[0], pts[n - 1]) }
+    path.move_to(start.x, start.y)
+    let ctrl = start
+    let pending = false
+    for i in 0..n + 1 {
+        let q = if i == n { start } else { pts[i] }
+        if q.on {
+            if pending { path.quad_to(ctrl.x, ctrl.y, q.x, q.y) } else { path.line_to(q.x, q.y) }
+            pending = false
+        } else {
+            if pending {
+                let m = mid(ctrl, q)
+                path.quad_to(ctrl.x, ctrl.y, m.x, m.y)
+            }
+            ctrl = q
+            pending = true
+        }
+    }
+    path.close()
+}
+
+/// The brand's font, with a fallback for the characters it lacks. A character neither has takes
+/// no space and draws nothing, rather than an empty box.
+pub struct Faces { pub brand: Option<Font>, pub fallback: Font }
+
+priv fn Font.advance(f: view Font, g: u64, size: f64) -> f64 {
+    be16(f.data.view_of(), f.hmtx + std.num.min<u64>(g, f.metrics - 1) * 4).to_f64() * size / f.upm
+}
+
+pub fn Faces.advance(f: view Faces, c: u32, size: f64) -> f64 {
+    if f.brand is .Some(own) {
+        let g = glyph(own, c)
+        if g != 0 { return own.advance(g, size) }
+    }
+    let g = glyph(f.fallback, c)
+    if g == 0 { 0.0 } else { f.fallback.advance(g, size) }
+}
+
+pub fn Faces.width(f: view Faces, s: str, size: f64) -> f64 {
+    let w: f64 = 0.0
+    for c in s.chars() { w += f.advance(c, size) }
+    w
+}
+
+priv fn Font.draw(f: view Font, g: u64, x: f64, y: f64, size: f64, mut path: svg.PathBuf) {
+    let k = size / f.upm
+    trace(f, g, svg.Transform { a: k, b: 0.0, c: 0.0, d: 0.0 - k, e: x, f: y }, 0, mut path)
+}
+
+/// Appends a character to `path` with its origin at (x, y).
+pub fn Faces.outline(f: view Faces, c: u32, x: f64, y: f64, size: f64, mut path: svg.PathBuf) {
+    if f.brand is .Some(own) {
+        let g = glyph(own, c)
+        if g != 0 {
+            own.draw(g, x, y, size, mut path)
+            return
+        }
+    }
+    let g = glyph(f.fallback, c)
+    if g != 0 { f.fallback.draw(g, x, y, size, mut path) }
+}
+
+/// The height of a capital, in pixels.
+pub fn Faces.caps(f: view Faces, size: f64) -> f64 {
+    let font = if f.brand is .Some(own) && glyph(own, 'H') != 0 { own } else { f.fallback }
+    if outline_at(font, glyph(font, 'H')) is .Some(at) { be16s(font.data.view_of(), at + 8).to_f64() * size / font.upm }
+    else { size * 0.7 }
+}

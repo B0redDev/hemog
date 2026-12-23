@@ -1,0 +1,50 @@
+namespace hemog
+
+const MAX_INPUT: u64 = 1_073_741_824
+
+priv fn ms(from: u64, to: u64) -> str {
+    let tenths = (to - from) / 100_000
+    "${tenths / 10}.${tenths % 10}"
+}
+
+/// Draws the card again `n` times and reports where the time goes.
+priv fn bench(input: [u8], n: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { BadInput } {
+    let totals: Vec<u64> = []
+    let laps: Vec<u64> = []
+    for _ in 0..n {
+        laps.clear()
+        let start = std.perf.now_ns()
+        let _ = render(input, mut laps)?.complete.black_box()
+        totals.push(laps[laps.len() - 1] - start)
+    }
+    totals.sort()
+    std.sys.Stdio.eprintln("median=${ms(0, totals[n / 2])}ms min=${ms(0, totals[0])}ms | photos=${ms(laps[0], laps[1])} tilt=${ms(laps[1], laps[2])} shrink=${ms(laps[2], laps[3])} shade=${ms(laps[3], laps[4])} brand+jpeg=${ms(laps[4], laps[5])}")
+}
+
+priv fn run(args: view Vec<str>) -> u8
+    needs { std.sys.Stdio, std.tasks.Tasks }
+    fails { std.sys.IoError, BadInput, std.Malformed, std.Overflow }
+{
+    let input = std.sys.Stdio.read_all_bytes(MAX_INPUT)?
+    if args.len() > 0 {
+        let n = std.num.parse_u64(args[0])?
+        if n > 0 { bench(input, n)? }
+        return 0
+    }
+    let laps: Vec<u64> = []
+    let card = render(input, mut laps)?
+    std.sys.Stdio.write_out(card.jpeg)?
+    if card.complete { 0 } else { 3 }
+}
+
+/// Reads a frame (see card.blood) from stdin and writes a JPEG to stdout.
+/// Exits 0 when the card is complete, 3 when a photo was missing or broken, 1 on bad input.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    try { provide { std.tasks.PoolTasks } { run(args)? } } catch {
+        BadInput { reason } => { std.sys.Stdio.eprintln(reason); 1 }
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("stdin or stdout failed"); 1 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("usage: hemog [BENCH_RUNS] < frame > card.jpg"); 1 }
+        std.Overflow { .. } => { std.sys.Stdio.eprintln("usage: hemog [BENCH_RUNS] < frame > card.jpg"); 1 }
+    }
+}

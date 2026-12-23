@@ -1,0 +1,47 @@
+namespace hemog
+
+test "boxes fill the card from the most visible" {
+    let tall = slots(portrait())
+    assert [s.x for s in tall] == [658, 916, 916, 658, 400, 1174, 658, 400, 1174, 916, 658, 1174]
+    assert [s.y for s in tall] == [198, 20, 248, -70, 60, -30, 446, 378, 348, 606, 674, 616]
+    let wide = slots(landscape())
+    assert [s.x for s in wide] == [580, 580, 938, 938, 580, 938, 938, 580]
+    assert [s.y for s in wide] == [189, -20, 99, 308, 398, -110, 517, 607]
+}
+
+test "colors are #rrggbb and nothing else" {
+    assert color("#fa4B2a")? == 0xff2a4bfa
+    for bad in ["", "red", "#fff", "#12345g", "#1234567"] {
+        assert (try color(bad)).is_err()
+    }
+}
+
+test "text fits its lines and its width, with an ellipsis when it can't" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../python/hemog/fonts/Geist-Bold.ttf")?
+        let faces = Faces { brand: .None, fallback: Font.parse(move data)? }
+        let long = "Perché l'eredità dello studio: Exodus, a new science fiction role-playing game by Archetype"
+        let cut = fit(long, faces, 300.0, 38, 32, 2)
+        assert cut.size == 32
+        assert cut.lines.len() == 2
+        assert cut.lines[1].ends_with("…")
+        for line in cut.lines { assert faces.width(line, 32.0) <= 300.0 }
+        let short = fit("Reviews", faces, 300.0, 38, 32, 2)
+        assert short.size == 38
+        assert short.lines == ["Reviews"]
+        assert fit("", faces, 300.0, 38, 32, 2).lines.len() == 0
+        assert wrap("AAAAAAAAAAAAAAAAAAAA", faces, 38.0, 100.0).len() > 1
+        assert faces.width("日本", 38.0) == 0.0
+    }
+}
+
+test "a photo is turned upright" {
+    // 2×1: red then blue; orientation 6 asks for a quarter turn clockwise, so red ends on top
+    let sideways = image.Image { w: 2, h: 1, pixels: [255, 0, 0, 255, 0, 0, 255, 255] }
+    let turned = upright(move sideways, 6)
+    assert turned.w == 1 && turned.h == 2
+    assert turned.pixels == [255, 0, 0, 255, 0, 0, 255, 255]
+    assert orientation(b"\xff\xd8\xff\xe1\x00\x1eExif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00") == 6
+    assert orientation(b"\xff\xd8\xff\xe1\x00\x1eExif\x00\x00II*\x00\xff\xff\xff\xff\x01\x00") == 1
+    assert orientation(b"\xff\xd8") == 1
+}

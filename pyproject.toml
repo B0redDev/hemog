@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hemog"
+version = "0.1.0"
+description = "Photo-rich Open Graph images, fast. Drawn by an engine written in Blood."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "python/hemog/fonts/OFL.txt"]
+requires-python = ">=3.10"
+keywords = ["open graph", "og:image", "social cards", "django"]
+
+[dependency-groups]
+dev = ["django>=5.2", "pillow", "pytest"]
+bench = ["pillow", "takumi-py"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/hemog"]
+artifacts = ["python/hemog/bin/hemog"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["bench/out", "python/hemog/bin"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

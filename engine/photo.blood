@@ -1,0 +1,88 @@
+namespace hemog
+
+// Uploads are untrusted: every offset read from one is checked before use.
+
+priv fn exif16(d: [u8], at: u64, little: bool) -> u64 {
+    if at + 2 > d.len() { return 0 }
+    (if little { std.bytes.load_u16_le(d, at) } else { std.bytes.load_u16_be(d, at) }).to_u64()
+}
+
+priv fn exif32(d: [u8], at: u64, little: bool) -> u64 {
+    if at + 4 > d.len() { return 0 }
+    (if little { std.bytes.load_u32_le(d, at) } else { std.bytes.load_u32_be(d, at) }).to_u64()
+}
+
+/// The EXIF orientation of a JPEG, 1 to 8. 1, upright, when it has none.
+pub fn orientation(d: [u8]) -> u64 {
+    let at: u64 = 2
+    while at + 10 <= d.len() && d[at] == 0xff && d[at + 1] != 0xda {
+        let n = be16(d, at + 2)
+        if d[at + 1] == 0xe1 && d[at + 4..at + 10].eq(b"Exif\x00\x00") {
+            let tiff = at + 10
+            let little = tiff < d.len() && d[tiff] == 'I'
+            let dir = tiff + exif32(d, tiff + 4, little)
+            for i in 0..exif16(d, dir, little) {
+                let entry = dir + 2 + i * 12
+                if exif16(d, entry, little) == 0x0112 {
+                    let value = exif16(d, entry + 8, little)
+                    return if value >= 1 && value <= 8 { value } else { 1 }
+                }
+            }
+            return 1
+        }
+        at += 2 + n
+    }
+    1
+}
+
+/// Turns an image upright.
+pub fn upright(move img: image.Image, turn: u64) -> image.Image {
+    if turn <= 1 { return move img }
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    let (dw, dh) = if turn >= 5 { (h, w) } else { (w, h) }
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let dst = out.slice_mut(0, out.len())
+    let src = img.pixels.view_of()
+    for y in 0..dh {
+        for x in 0..dw {
+            let (sx, sy) = match turn {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                _ => (w - 1 - y, x),
+            }
+            std.bytes.store_u32_le_slice(mut dst, (y * dw + x) * 4, std.bytes.load_u32_le(src, (sy * w + sx) * 4))
+        }
+    }
+    image.Image { w: dw.to_u32(), h: dh.to_u32(), pixels: move out }
+}
+
+/// Decodes a photo and crops it around its middle to cover w × h, on `under` where it is transparent.
+pub fn cover(file: [u8], w: u32, h: u32, under: u32) -> image.Image fails { image.Error } {
+    let caps = image.Caps.default()
+    let info = image.inspect(file, caps)?
+    let source = if info.format is .Jpeg {
+        let turn = orientation(file)
+        let (iw, ih) = if turn >= 5 { (info.h, info.w) } else { (info.w, info.h) }
+        // 1/8 is the only reduced size that decodes faster than the whole image
+        let scale: u32 = if iw / w >= 8 && ih / h >= 8 { 1 } else { 8 }
+        upright(image.jpeg_decode_with(file, caps, image.JpegOptions { scale })?, turn)
+    } else {
+        image.flatten_rgba(image.decode(file, caps)?, under)?
+    }
+    let (sw, sh) = (source.w.to_u64(), source.h.to_u64())
+    let (tw, th) = (w.to_u64(), h.to_u64())
+    let cw = std.num.max<u64>(1, std.num.min<u64>(sw, (sh * tw + th / 2) / th))
+    let ch = std.num.max<u64>(1, std.num.min<u64>(sh, (sw * th + tw / 2) / tw))
+    if cw == sw && ch == sh { return image.resample(source, w, h, .Lanczos)? }
+    let cut: Vec<u8> = Vec.with_capacity(cw * ch * 4)
+    let left = (sw - cw) / 2
+    let top = (sh - ch) / 2
+    for y in top..top + ch {
+        cut.push_bytes(source.pixels.view_of()[(y * sw + left) * 4..(y * sw + left + cw) * 4])
+    }
+    image.resample(image.Image { w: cw.to_u32(), h: ch.to_u32(), pixels: move cut }, w, h, .Lanczos)?
+}

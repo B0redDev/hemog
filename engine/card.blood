@@ -1,0 +1,143 @@
+namespace hemog
+
+// A frame is a sequence of parts, each a little-endian u32 length and that many bytes:
+// the card as JSON, the brand's font, the fallback font, the logo, the backdrop, then one photo
+// per item. An empty part is an absent asset or a photo that could not be fetched.
+
+/// Input that can't be drawn at all. A broken photo is not one: it only makes the card incomplete.
+pub struct BadInput { pub reason: str }
+
+@derive(Copy)
+priv struct Part { from: u64, to: u64 }
+
+pub struct Item { pub title: str, pub badge: str, priv photo: Part }
+
+/// Colors are packed 0xAABBGGRR.
+pub struct Card {
+    pub title: str
+    pub landscape: bool
+    pub quality: u32
+    pub background: u32
+    pub text: u32
+    pub accent: u32
+    pub items: Vec<Item>
+}
+
+pub struct Drawn { pub jpeg: Vec<u8>, pub complete: bool }
+
+priv fn split(input: [u8]) -> Vec<Part> fails { BadInput } {
+    let parts: Vec<Part> = []
+    let at: u64 = 0
+    while at < input.len() {
+        if input.len() - at < 4 { fail BadInput { reason: "truncated frame" } }
+        let n = std.bytes.load_u32_le(input, at).to_u64()
+        at += 4
+        if input.len() - at < n { fail BadInput { reason: "truncated frame" } }
+        parts.push(Part { from: at, to: at + n })
+        at += n
+    }
+    if parts.len() < 5 { fail BadInput { reason: "a frame needs a card, two fonts, a logo and a backdrop" } }
+    parts
+}
+
+priv fn hex(c: u8) -> Option<u32> {
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u32()) }
+    if c >= 'a' && c <= 'f' { return .Some((c - 'a').to_u32() + 10) }
+    if c >= 'A' && c <= 'F' { return .Some((c - 'A').to_u32() + 10) }
+    .None
+}
+
+/// `#rrggbb` as an opaque packed color.
+pub fn color(s: str) -> u32 fails { BadInput } {
+    let d: [u8] = s
+    if d.len() != 7 || d[0] != '#' { fail BadInput { reason: "not a #rrggbb color: $s" } }
+    let v: u32 = 0
+    for i in 0..3u64 {
+        let .Some(high) = hex(d[1 + i * 2]) else { fail BadInput { reason: "not a #rrggbb color: $s" } }
+        let .Some(low) = hex(d[2 + i * 2]) else { fail BadInput { reason: "not a #rrggbb color: $s" } }
+        v = v | ((high * 16 + low) << (i.to_u32() * 8))
+    }
+    v | 0xff000000
+}
+
+priv fn parse(json: [u8], photos: [Part]) -> Card fails { BadInput } {
+    try {
+        let c = std.json.Cursor.new(json)
+        let items: Vec<Item> = []
+        let list = c.field("items")?
+        while list.next_elem()? is .Some(item) {
+            if items.len() == photos.len() { fail BadInput { reason: "an item without its photo part" } }
+            items.push(Item { title: item.str_or("title", "")?, badge: item.str_or("badge", "")?, photo: photos[items.len()] })
+        }
+        Card {
+            title: c.str_or("title", "")?,
+            landscape: c.str_or("shape", "portrait")? == "landscape",
+            quality: std.num.clamp<u64>(c.u64_or("quality", 85)?, 1, 100).to_u32(),
+            background: color(c.str_or("background", "#0b0b0b")?)?,
+            text: color(c.str_or("text", "#f5f5f5")?)?,
+            accent: color(c.str_or("accent", "#d90429")?)?,
+            items: move items,
+        }
+    } catch {
+        std.json.Bad { at, .. } => fail BadInput { reason: "bad card JSON at byte $at" }
+        BadInput { reason } => fail BadInput { reason }
+    }
+}
+
+priv fn face(input: [u8], part: Part) -> Font fails { BadInput } {
+    let data: Vec<u8> = Vec.with_capacity(part.to - part.from)
+    data.push_bytes(input[part.from..part.to])
+    Font.parse(move data)?
+}
+
+/// Draws the card of a frame. `laps` collects a timestamp at the start and after each stage.
+pub fn render(input: [u8], mut laps: Vec<u64>) -> Drawn needs { std.tasks.Tasks } fails { BadInput } {
+    laps.push(std.perf.now_ns())
+    let parts = split(input)?
+    let card = parse(input[parts[0].from..parts[0].to], parts.view_of()[5..])?
+    let own = parts[1]
+    let faces = Faces {
+        brand: if own.from == own.to { .None } else { .Some(face(input, own)?) },
+        fallback: face(input, parts[2])?,
+    }
+    let wall = if card.landscape { landscape() } else { portrait() }
+    let places = slots(wall)
+    let wanted = std.num.min<u64>(card.items.len(), places.len())
+    let shown: Vec<u64> = []
+    for i in 0..wanted {
+        let photo = card.items[i].photo
+        if image.probe(input[photo.from..photo.to], image.Caps.default()) is .Some(_) { shown.push(i) }
+    }
+    let complete = shown.len() == wanted
+    let layer: Vec<u8> = Vec.filled(W * H * 16, 0)
+    if shown.len() > 0 {
+        // a short list repeats in the boxes at the edges
+        let ranks: Vec<u64> = [i for i in 0..places.len()]
+        let tiles = std.tasks.par_map_dynamic(ranks, 1) { i =>
+            let item = card.items[shown[i % shown.len()]]
+            tile(item, input[item.photo.from..item.photo.to], places[i], faces, card.accent)
+        }
+        for i in 0..tiles.len() {
+            place(mut layer, tiles[i], places[i])
+            complete = complete && tiles[i].ok
+        }
+    }
+    laps.push(std.perf.now_ns())
+    let tilted = image.Image { w: W.to_u32() * 2, h: H.to_u32() * 2, pixels: tilt(layer) }
+    laps.push(std.perf.now_ns())
+    try {
+        let small = image.resample(tilted, W.to_u32(), H.to_u32(), .Lanczos)?
+        laps.push(std.perf.now_ns())
+        let canvas = ground(card.background, input[parts[4].from..parts[4].to])?
+        if shown.len() > 0 { shade(mut canvas, small, wall.left.to_u64() - 120, card.background)? }
+        laps.push(std.perf.now_ns())
+        let mark = logo(input[parts[3].from..parts[3].to])?
+        let done = sign(move canvas, mark, card.title, faces, card.text)
+        let jpeg = image.jpeg_encode_420(image.Image { w: W.to_u32(), h: H.to_u32(), pixels: move done }, card.quality)?
+        laps.push(std.perf.now_ns())
+        Drawn { jpeg: move jpeg, complete }
+    } catch {
+        BadInput { reason } => fail BadInput { reason }
+        _ => fail BadInput { reason: "could not compose the card" }
+    }
+}

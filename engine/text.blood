@@ -1,0 +1,81 @@
+namespace hemog
+
+/// A canvas with the rasterizer's scratch memory.
+pub struct Sheet { pub canvas: svg.Canvas, pub scratch: svg.RasterScratch }
+
+pub fn Sheet.new(w: u64, h: u64, move pixels: Vec<u8>) -> Sheet {
+    Sheet { canvas: svg.Canvas { width: w, height: h, pixels: move pixels }, scratch: svg.raster_scratch_new(w, h) }
+}
+
+pub fn Sheet.fill(mut s: Sheet, path: svg.PathBuf, color: u32) {
+    svg.raster_fill_solid(mut s.canvas, path, svg.tf_identity(), .NonZero, color, mut s.scratch)
+}
+
+/// Writes a line with the top of its capitals at `y`.
+pub fn Sheet.text(mut s: Sheet, faces: view Faces, x: f64, y: i64, line: str, size: f64, color: u32) {
+    let path = svg.path_buf_new(line.len() * 24)
+    let baseline = y.to_f64() + faces.caps(size).round()
+    let at = x
+    for c in line.chars() {
+        faces.outline(c, at, baseline, size, mut path)
+        at += faces.advance(c, size)
+    }
+    s.fill(path, color)
+}
+
+/// Breaks `value` into lines at most `max` wide: at spaces, inside a word only when it's too long.
+pub fn wrap(value: str, faces: view Faces, size: f64, max: f64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    let used: f64 = 0.0
+    let space = faces.advance(' ', size)
+    let flat = value.replace("\n", " ")
+    for word in flat.trim().split(" ") {
+        if word.is_empty() { continue }
+        if !line.is_empty() {
+            if used + space + faces.width(word, size) > max {
+                lines.push(move line)
+                line = ""
+                used = 0.0
+            } else {
+                line.push(" ")
+                used += space
+            }
+        }
+        for c in word.chars() {
+            let w = faces.advance(c, size)
+            if !line.is_empty() && used + w > max {
+                lines.push(move line)
+                line = ""
+                used = 0.0
+            }
+            line.push_char(c)
+            used += w
+        }
+    }
+    if !line.is_empty() { lines.push(move line) }
+    lines
+}
+
+pub struct Fitted { pub lines: Vec<str>, pub size: i64 }
+
+/// Shrinks `value` from `size` to `minimum` until it fits in `max_lines`, then cuts it with an ellipsis.
+pub fn fit(value: str, faces: view Faces, max: f64, size: i64, minimum: i64, max_lines: u64) -> Fitted {
+    let current = size
+    let lines = wrap(value, faces, size.to_f64(), max)
+    while lines.len() > max_lines && current - 2 >= minimum {
+        current -= 2
+        lines = wrap(value, faces, current.to_f64(), max)
+    }
+    if lines.len() > max_lines {
+        lines.truncate(max_lines)
+        let px = current.to_f64()
+        let last = lines[max_lines - 1].clone()
+        while !last.is_empty() && faces.width(last, px) + faces.advance(0x2026, px) > max {
+            last = last[0..last.floor_char_boundary(last.len() - 1)].trim()
+        }
+        last.push("…")
+        lines[max_lines - 1] = move last
+    }
+    Fitted { lines: move lines, size: current }
+}

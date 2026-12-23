@@ -1,0 +1,177 @@
+namespace hemog
+
+/// v / 255, rounded.
+@inline
+@overflow(wrap)
+priv fn div255(v: u32) -> u8 { (((v + 128 >> 8) + v + 128) >> 8).to_u8() }
+
+@inline
+@overflow(wrap)
+priv fn mix(under: u8, over: u32, mask: u32) -> u8 { div255(under.to_u32() * (255 - mask) + over * mask) }
+
+priv fn solid(n: u64, color: u32) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(n * 4, 0)
+    let all = out.slice_mut(0, out.len())
+    for i in 0..n { std.bytes.store_u32_le_slice(mut all, i * 4, color) }
+    out
+}
+
+/// The card before anything is on it: the backdrop, or the plain background.
+pub fn ground(background: u32, backdrop: [u8]) -> Vec<u8> fails { BadInput } {
+    if backdrop.len() == 0 { return solid(W * H, background) }
+    let under = ((background & 0xff) << 16) | (background & 0xff00) | ((background >> 16) & 0xff)
+    try { cover(backdrop, W.to_u32(), H.to_u32(), under)?.pixels } catch {
+        _ => fail BadInput { reason: "unreadable backdrop" }
+    }
+}
+
+/// The shadow is so soft that a sixth of the resolution is enough to blur it.
+const COARSE: u64 = 6
+const SHADOW_W: u64 = 200
+const SHADOW_H: u64 = 105
+
+/// Three box blurs along a line, close to a Gaussian of 40 card pixels.
+priv fn blur_line(mut line: [u8], mut spare: [u8]) {
+    let sigma = 40.0f64 / COARSE.to_f64()
+    let sigma2 = sigma * sigma / 3.0
+    let l = (((12.0 * sigma2 + 1.0).sqrt() - 1.0) / 2.0).floor()
+    let radius = l + (2.0 * l + 1.0) * (l * (l + 1.0) - 3.0 * sigma2) / (6.0 * (sigma2 - (l + 1.0) * (l + 1.0)))
+    let r = l.to_u64()
+    let ww = (16_777_216.0 / (radius * 2.0 + 1.0)).to_u32()
+    let fw = (16_777_216 - (l.to_u32() * 2 + 1) * ww) / 2
+    let last = line.len() - 1
+    for _ in 0..3u64 {
+        let _ = std.slice.copy_bytes(mut spare, line)
+        let acc: u32 = spare[0].to_u32() * (l.to_u32() + 1)
+        for i in 0..r { acc += spare[std.num.min<u64>(i, last)].to_u32() }
+        for x in 0..last + 1 {
+            let before = spare[x.saturating_sub(r + 1)].to_u32()
+            acc = acc + spare[std.num.min<u64>(x + r, last)].to_u32() - before
+            let far = before + spare[std.num.min<u64>(x + r + 1, last)].to_u32()
+            line[x] = ((acc * ww + far * fw + 8_388_608) >> 24).to_u8()
+        }
+    }
+}
+
+priv fn blur_rows(mut plane: Vec<u8>, w: u64) {
+    let spare: Vec<u8> = Vec.filled(w, 0)
+    for y in 0..plane.len() / w {
+        let line = plane.slice_mut(y * w, (y + 1) * w)
+        let s = spare.slice_mut(0, w)
+        blur_line(mut line, mut s)
+    }
+}
+
+priv fn transpose(src: view Vec<u8>, w: u64, h: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(w * h, 0)
+    for y in 0..h {
+        for x in 0..w { out[x * h + y] = src[y * w + x] }
+    }
+    out
+}
+
+/// The layer's shadow at coarse size: its alpha cast down and to the left, blurred.
+priv fn shadow(layer: view image.Image) -> Vec<u8> {
+    let sums: Vec<u32> = Vec.filled(SHADOW_W * SHADOW_H, 0)
+    for y in 44..H {
+        let row = y / COARSE * SHADOW_W
+        for x in 0..W - 32 {
+            sums[row + x / COARSE] = sums[row + x / COARSE] + layer.pixels[((y - 44) * W + x + 32) * 4 + 3].to_u32()
+        }
+    }
+    let plane: Vec<u8> = [(sum / (COARSE * COARSE).to_u32()).to_u8() for sum in sums]
+    blur_rows(mut plane, SHADOW_W)
+    let turned = transpose(plane, SHADOW_W, SHADOW_H)
+    blur_rows(mut turned, SHADOW_H)
+    transpose(turned, SHADOW_H, SHADOW_W)
+}
+
+/// The coarse cells before and after a card pixel, and the weight of the second in twelfths.
+priv fn between(at: u64, cells: u64) -> (u64, u64, u32) {
+    let twelfths = at * 2 + 1
+    if twelfths < 6 { return (0, 0, 0) }
+    let cell = (twelfths - 6) / 12
+    (cell, std.num.min<u64>(cell + 1, cells - 1), ((twelfths - 6) % 12).to_u32())
+}
+
+/// Lays the wall on the canvas with its shadow, faded into the background at the bottom and
+/// leftwards over 400 pixels from `edge`.
+@overflow(wrap)
+pub fn shade(mut canvas: Vec<u8>, layer: view image.Image, edge: u64, background: u32) fails { image.Error } {
+    let dim = shadow(layer)
+    let columns: Vec<(u64, u64, u32)> = [between(x, SHADOW_W) for x in 0..W]
+    let level: Vec<u32> = Vec.filled(SHADOW_W, 0)
+    let bottom = gradient(300)?
+    let ramp = gradient(400)?
+    let left: Vec<u32> = Vec.filled(W, 0)
+    for x in 0..W {
+        if x < edge { left[x] = 204 }
+        else if x < edge + 400 { left[x] = (ramp[399 - (x - edge)].to_f64() * 0.8).round_ties_even().to_u32() }
+    }
+    let ground: [u32; 3] = [background & 0xff, (background >> 8) & 0xff, (background >> 16) & 0xff]
+    for y in 0..H {
+        let low: u32 = if y >= H - 300 { bottom[y - (H - 300)].to_u32() } else { 0 }
+        let (above, below, part) = between(y, SHADOW_H)
+        for i in 0..SHADOW_W {
+            level[i] = dim[above * SHADOW_W + i].to_u32() * (12 - part) + dim[below * SHADOW_W + i].to_u32() * part
+        }
+        for x in 0..W {
+            let at = (y * W + x) * 4
+            let (a, b, t) = columns[x]
+            let dimmed = (level[a] * (12 - t) + level[b] * t + 72) / 144
+            let alpha = layer.pixels[at + 3].to_u32()
+            let dark = std.num.min<u32>(std.num.max<u32>(low, left[x]), alpha)
+            for c in 0..3u64 {
+                let v = mix(canvas[at + c], 0, dimmed)
+                canvas[at + c] = mix(mix(v, layer.pixels[at + c].to_u32(), alpha), ground[c], dark)
+            }
+        }
+    }
+}
+
+const LOGO_W: f64 = 520.0
+const LOGO_H: f64 = 64.0
+
+/// The logo at most 520 × 64, never enlarged unless it is an SVG. 0 × 0 when there is none.
+pub fn logo(file: [u8]) -> image.Image fails { BadInput } {
+    if file.len() == 0 { return image.Image { w: 0, h: 0, pixels: [] } }
+    try {
+        if image.probe(file, image.Caps.default()) is .None {
+            // svg.render draws nothing, rather than failing, on what isn't an SVG
+            if std.bytes.find(file, 0, file.len(), b"<svg") == file.len() { fail BadInput { reason: "unreadable logo" } }
+            let whole = svg.render(file, 0, 0)?
+            let k = std.f64.min(LOGO_W / whole.width.to_f64(), LOGO_H / whole.height.to_f64())
+            let w = std.f64.max(1.0, (whole.width.to_f64() * k).round()).to_u64()
+            let h = std.f64.max(1.0, (whole.height.to_f64() * k).round()).to_u64()
+            let drawn = svg.render(file, w, h)?
+            return image.Image { w: drawn.width.to_u32(), h: drawn.height.to_u32(), pixels: move drawn.pixels }
+        }
+        let whole = image.decode(file, image.Caps.default())?
+        let k = std.f64.min(LOGO_W / whole.w.to_f64(), LOGO_H / whole.h.to_f64())
+        if k >= 1.0 { return whole }
+        let w = std.f64.max(1.0, (whole.w.to_f64() * k).round()).to_u32()
+        let h = std.f64.max(1.0, (whole.h.to_f64() * k).round()).to_u32()
+        image.resample(whole, w, h, .Lanczos)?
+    } catch { _ => fail BadInput { reason: "unreadable logo" } }
+}
+
+/// The logo with the title under it, bottom left.
+pub fn sign(move canvas: Vec<u8>, mark: view image.Image, title: str, faces: view Faces, color: u32) -> Vec<u8> {
+    let t = fit(title, faces, LOGO_W, 34, 28, 2)
+    let size = t.size.to_f64()
+    let leading = (size * 1.18).round_ties_even().to_i64()
+    let lines = t.lines.len().to_i64()
+    let top = H.to_i64() - 60 - if lines == 0 { 0 } else { faces.caps(size).round().to_i64() + (lines - 1) * leading }
+    let y0 = (top - if lines == 0 { 0 } else { 30 }).to_u64() - mark.h.to_u64()
+    for y in 0..mark.h.to_u64() {
+        for x in 0..mark.w.to_u64() {
+            let from = (y * mark.w.to_u64() + x) * 4
+            let at = ((y0 + y) * W + 56 + x) * 4
+            let alpha = mark.pixels[from + 3].to_u32()
+            for c in 0..3u64 { canvas[at + c] = mix(canvas[at + c], mark.pixels[from + c].to_u32(), alpha) }
+        }
+    }
+    let sheet = Sheet.new(W, H, move canvas)
+    for i in 0..t.lines.len() { sheet.text(faces, 56.0, top + i.to_i64() * leading, t.lines[i], size, color) }
+    move sheet.canvas.pixels
+}

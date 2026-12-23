@@ -1,0 +1,75 @@
+# hemog 🩸
+
+Photo-rich Open Graph images, fast. Short for *hem-OG-lobin*: it carries OG images to every organ of your site.
+
+You give it a title and some photos; it gives you a 1200×630 JPEG with a tilted wall of them, your logo and your colors. The engine is written in [Blood](https://github.com/anomalyco/blood): no browser, no Node, no external service.
+
+> **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process, so a photo that crashes the engine costs you one card, not your web server.
+
+## Python
+
+```python
+from pathlib import Path
+
+from hemog import Brand, Item, wall
+
+card = wall(
+    "Latest reviews",
+    [Item(Path("cover.jpg").read_bytes(), title="Stage Tour", badge="7.5")],
+    brand=Brand(accent="#fa4b2a", logo=Path("logo.svg").read_bytes()),
+)
+Path("card.jpg").write_bytes(card.jpeg)
+```
+
+`shape="landscape"` draws 16:9 boxes, for videos. `card.complete` is false when a photo was missing or broken: cache that card briefly and draw it again later. Unusable input, a crash or a timeout raises `RenderError`.
+
+## Django
+
+```python
+# settings.py
+INSTALLED_APPS = [..., "hemog.django"]
+HEMOG = {"accent": "#fa4b2a", "logo": BASE_DIR / "static/logo.svg", "font": BASE_DIR / "static/Brand-Bold.ttf"}
+
+# urls.py
+urlpatterns = [..., path("og/", include("hemog.django.urls"))]
+```
+
+```django
+{% load hemog %}
+<meta property="og:image" content="{% og_image "Latest reviews" items %}">
+```
+
+`items` are dicts or objects with `photo` (an image field or a storage name), `title` and `badge`. The URL is signed and holds everything drawn, so nobody can make your server draw something else, and new content or a new brand gets a new URL. Put a cache in front: complete cards are served as immutable.
+
+## Speed
+
+Twelve new photos to a finished JPEG, against [Takumi](https://github.com/kane50613/takumi) 2 through `takumi-py`. Median of 9 runs on a 16-thread AMD CPU:
+
+| Photos | takumi-py | hemog, 1 thread | hemog, 4 threads |
+|---|---|---|---|
+| 800×450 | 104 ms | 63 ms | 35 ms |
+| 1920×1080 | 205 ms | 112 ms | 57 ms |
+| 3840×2160 | 512 ms | 282 ms | 140 ms |
+
+Takumi lays out any HTML and CSS; hemog draws one design. These are photos neither has seen before: when the same ones come back, Takumi reuses the decoded pixels and can beat hemog on one thread. Run it yourself with `uv run --group bench python bench/bench.py`.
+
+## Limits
+
+- One template, the wall, and JPEG output only.
+- Fonts must be static TrueType (`.ttf`). No kerning, ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped.
+- SVG logos can't use `<text>`, masks, clip paths or radial gradients.
+- Wheels target Linux x86-64 with AVX2 and glibc 2.34 or later. The macOS arm64 build is untested.
+
+## Development
+
+Building needs Blood 0.0.19 and Clang.
+
+```sh
+uv sync                              # compiles the engine
+uv run pytest
+cd engine && BLOOD_CPU=generic blood test   # generic works around a linker bug in Blood's development builds
+```
+
+`engine/` is the Blood program: it reads a frame of length-prefixed parts from stdin (`engine/card.blood`) and writes a JPEG to stdout. `python/` is a thin wrapper around it.
+
+MIT. The bundled Geist font is under the [SIL Open Font License](python/hemog/fonts/OFL.txt).
