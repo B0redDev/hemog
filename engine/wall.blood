@@ -76,7 +76,7 @@ priv fn gradient(n: u32) -> Vec<u8> fails { image.Error } {
 }
 
 /// A box at 2×: the photo, the title over a dark fade, the badge in a disc.
-pub fn draw_tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, accent: u32) -> Tile {
+pub fn draw_tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, accent: u32, dots: Dots) -> Tile {
     let (wi, hi) = (slot.w * 2, slot.h * 2)
     let (w, h) = (wi.to_u64(), hi.to_u64())
     let ok = true
@@ -88,7 +88,24 @@ pub fn draw_tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, acc
         }
     }
     let badged = !item.badge.is_empty()
-    if badged || !item.title.is_empty() {
+    let title = fit(item.title, faces, (wi - 64 - if badged { 104 } else { 0 }).to_f64(), 38, 32, 3)
+    let size = title.size.to_f64()
+    let leading = (size * 1.12).round_ties_even().to_i64()
+    let top = hi - 32 - faces.caps(size).round().to_i64() - (title.lines.len().to_i64() - 1) * leading
+    if dots.cell > 0 {
+        // small words can't be read over dots: what is under them is solid, and the fade above it is printed too
+        if badged || !item.title.is_empty() {
+            let solid = std.num.max<i64>(0, (if badged { std.num.min<i64>(top, hi - 112) } else { top }) - 28)
+            for y in std.num.max<i64>(0, solid - 120)..hi {
+                let keep = if y >= solid { 0u32 } else { ((solid - y) * 255 / 120).to_u32() }
+                let line = pixels.slice_mut(y.to_u64() * w * 4, (y.to_u64() + 1) * w * 4)
+                for x in 0..w {
+                    for c in 0..3u64 { line[x * 4 + c] = div255(line[x * 4 + c].to_u32() * keep) }
+                }
+            }
+        }
+        print_dots(mut pixels, w, h, 0, 0, Dots { cell: dots.cell * 2, ink: dots.ink, ground: dots.ground }, dots.ground)
+    } else if badged || !item.title.is_empty() {
         let fade = (h.to_f64() * 0.65).round_ties_even().to_u64()
         let shades = gradient(fade.to_u32()) ?? []
         for i in 0..shades.len() {
@@ -100,10 +117,6 @@ pub fn draw_tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, acc
         }
     }
     let sheet = Sheet.new(w, h, move pixels)
-    let title = fit(item.title, faces, (wi - 64 - if badged { 104 } else { 0 }).to_f64(), 38, 32, 3)
-    let size = title.size.to_f64()
-    let leading = (size * 1.12).round_ties_even().to_i64()
-    let top = hi - 32 - faces.caps(size).round().to_i64() - (title.lines.len().to_i64() - 1) * leading
     for i in 0..title.lines.len() {
         sheet.text(faces, 32.0, top + i.to_i64() * leading, title.lines[i], size, WHITE)
     }

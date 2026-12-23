@@ -99,6 +99,8 @@ pub struct Plan {
     pub places: Vec<Slot>
     /// The items whose photo looks readable. Empty when there is no wall to draw.
     priv shown: Vec<u64>
+    /// How the photos are printed.
+    pub dots: Dots
     pub complete: bool
 }
 
@@ -124,13 +126,13 @@ priv fn hang(input: [u8], move parts: Vec<Part>, move card: Card, move faces: Fa
     }
     if shown.len() == 0 { places.clear() }
     let complete = shown.len() == wanted
-    Plan { parts: move parts, card: move card, faces: move faces, wall: move wall, places: move places, shown: move shown, complete }
+    Plan { parts: move parts, card: move card, faces: move faces, wall: move wall, places: move places, shown: move shown, dots: Dots {}, complete }
 }
 
 /// Draws the photo box of a place. A short list repeats in the boxes at the edges.
 pub fn Plan.tile(p: view Plan, input: [u8], place: u64) -> Tile {
     let item = p.card.items[p.shown[place % p.shown.len()]]
-    draw_tile(item, input[item.photo.from..item.photo.to], p.places[place], p.faces, p.card.accent)
+    draw_tile(item, input[item.photo.from..item.photo.to], p.places[place], p.faces, p.card.accent, p.dots)
 }
 
 /// Shrinks the tilted wall onto the background, signs the card and encodes it.
@@ -152,6 +154,6 @@ pub fn Plan.lay(p: view Plan, mut canvas: Vec<u8>, move tilted: Vec<u8>, backgro
     let layer = image.Image { w: W.to_u32() * 2, h: H.to_u32() * 2, pixels: move tilted }
     let small = image.resample(layer, W.to_u32(), H.to_u32(), .Lanczos)?
     laps.push(std.perf.now_ns())
-    shade(mut canvas, small, p.wall.left.to_u64() - 120, background)?
+    shade(mut canvas, small, p.wall.left.to_u64() - 120, background, p.dots.cell)?
     laps.push(std.perf.now_ns())
 }

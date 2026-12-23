@@ -124,6 +124,8 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
             let shown = card.clone()
             shown.landscape = doc.nodes[i].shape == "landscape"
             let hung = hang(input, parts.clone(), move shown, faces_of(input, parts[1], parts[2])?)
+            let own = styles[i].background
+            hung.dots = Dots { cell: styles[i].dither, ink: styles[i].color | 0xff000000, ground: if own >> 24 == 255 { own } else { card.background } }
             if hung.places.len() > 0 { wall = .Some(move hung) }
         }
     }
@@ -260,7 +262,8 @@ priv fn shades(g: Gradient) -> Vec<u32> {
     out
 }
 
-priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64), mask: view Vec<u8>) {
+/// `cell` is the side of the dots of a gradient that is dithered: each is the color before it or the one after.
+priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64), mask: view Vec<u8>, cell: u64) {
     let (x, y, w, h) = box
     // towards a corner, the middle line goes through the other two
     let (gx, gy): (f64, f64) = if g.corner { (g.dx * h, g.dy * w) } else { (g.dx, g.dy) }
@@ -270,6 +273,19 @@ priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64
     let long = std.f64.max(1.0, (w * dx).abs() + (h * dy).abs())
     let colors = shades(g)
     let start = 0.5 - ((x + w / 2.0) * dx + (y + h / 2.0) * dy) / long
+    if cell > 0 {
+        stamp(mut canvas, visible(x, y, w, h), mask) { px, py =>
+            let (column, row) = (px / cell, py / cell)
+            let half = cell.to_f64() / 2.0
+            let t = start + (((column * cell).to_f64() + half) * dx + ((row * cell).to_f64() + half) * dy) / long
+            let k: u64 = 0
+            while k + 2 < g.count && t > g.stops[k + 1].at { k += 1 }
+            let (a, b) = (g.stops[k], g.stops[k + 1])
+            let part = if b.at > a.at { (t - a.at) / (b.at - a.at) } else { 1.0 }
+            if part > threshold(column, row) { b.color } else { a.color }
+        }
+        return
+    }
     stamp(mut canvas, visible(x, y, w, h), mask) { px, py =>
         let t = start + ((px.to_f64() + 0.5) * dx + (py.to_f64() + 0.5) * dy) / long
         colors[(std.f64.clamp(t, 0.0, 1.0) * (SHADES - 1).to_f64()).round().to_u64()]
@@ -323,12 +339,18 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
         if style.gradient.count > 0 || pictured {
             let own: Vec<u8> = if is_square(style.radius) { [] } else { coverage(rounded(x, y, w, h, style.radius), masks[within]) }
             let mask = if own.len() > 0 { own } else { masks[within].clone() }
-            if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask) }
+            if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask, style.dither) }
             if pictured {
                 if pictures[next] is .Some(photo) {
                     let (left, top) = (x.to_i64(), y.to_i64())
                     let wide = photo.w.to_i64()
-                    let pixels: [u8] = photo.pixels.view_of()
+                    // between the dots, what is under them: the background of the image is already there
+                    let printed: Vec<u8> = if style.dither > 0 { photo.pixels.clone() } else { [] }
+                    if style.dither > 0 {
+                        let paper = if style.background >> 24 == 255 { style.background } else { s.card.background }
+                        print_dots(mut printed, photo.w.to_u64(), photo.h.to_u64(), left, top, Dots { cell: style.dither, ink: style.color }, paper)
+                    }
+                    let pixels: [u8] = if style.dither > 0 { printed.view_of() } else { photo.pixels.view_of() }
                     stamp(mut sheet.canvas.pixels, visible(x, y, w, h), mask) { px, py =>
                         std.bytes.load_u32_le(pixels, (((py.to_i64() - top) * wide + px.to_i64() - left) * 4).to_u64())
                     }

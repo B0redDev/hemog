@@ -12,7 +12,7 @@ export const DATA = {
   excerpt: "Twelve hours, two borders and one very good breakfast: what the slow way to get there is like.",
 };
 export const LOGO = new TextEncoder().encode(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="64" height="64" rx="16" fill="#ffb703"/><path d="M10 48 26 20l10 15 6-8 12 21z" fill="#12233f"/><rect x="80" y="17" width="120" height="14" rx="7" fill="#fff"/><rect x="80" y="39" width="80" height="10" rx="5" fill="#fff" fill-opacity="0.6"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="64" height="64" fill="#dc1f3a"/><path d="M10 48 26 20l10 15 6-8 12 21z" fill="#0a0a0a"/><rect x="80" y="14" width="120" height="16" fill="#ece9e4"/><rect x="80" y="40" width="80" height="10" fill="#ece9e4"/></svg>',
 );
 async function jpegOf(canvas) {
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });

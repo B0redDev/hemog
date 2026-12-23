@@ -1,12 +1,14 @@
-<!-- No photo needed: the title in very large letters on the accent color.
+<!-- No photo needed: the title in very large letters, under dots that fall and thin out towards it.
      Names: title, category or else site. All but the title can be left out. -->
 <style>
-  body { display: flex; flex-direction: column; justify-content: space-between; padding: 64px; background: var(--accent) }
-  .kicker { font-size: 32px; font-weight: 700; color: var(--background) }
-  h1 { font-size: 104px; line-height: 1.05; line-clamp: 4; --min-font-size: 56px; color: var(--background) }
+  body { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 56px; background: var(--background) }
+  .dots { position: absolute; top: 0; left: 0; right: 0; height: 220px; background: linear-gradient(to bottom, var(--accent), transparent); --dither: 8px }
+  .tag { padding: 6px 16px; font-size: 32px; font-weight: 700; text-transform: uppercase; color: var(--text); background: var(--background) }
+  h1 { width: 100%; font-size: 112px; line-height: 1; line-clamp: 3; --min-font-size: 56px; text-transform: uppercase }
 </style>
-<div class="top">
-  {{#category}}<p class="kicker">{{category}}</p>{{/category}}
-  {{^category}}{{#site}}<p class="kicker">{{site}}</p>{{/site}}{{/category}}
+<div class="dots"></div>
+<div>
+  {{#category}}<p class="tag">{{category}}</p>{{/category}}
+  {{^category}}{{#site}}<p class="tag">{{site}}</p>{{/site}}{{/category}}
 </div>
 <h1>{{title}}</h1>

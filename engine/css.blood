@@ -222,6 +222,7 @@ priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadIn
             s.background = paint(name, value, palette)?
             if name == "background" { s.gradient = Gradient {} }
         }
+        "--dither" => s.dither = if value == "none" { 0 } else { number(name, (try value.strip_suffix("px")).ok() ?? value, 2.0, 40.0)?.round().to_u64() },
         "border-radius" => s.radius = length(name, value)?,
         "color" => s.color = paint(name, value, palette)?,
         "font-size" => s.font_size = std.f64.max(1.0, std.f64.min(pixels(name, value, 1.0)?, 1000.0).round()),

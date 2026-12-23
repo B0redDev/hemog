@@ -1,10 +1,11 @@
-<!-- The photo in a frame, with the title in capitals under it.
+<!-- A gig poster: the photo in a strip, printed in dots, with the title under it.
      Names: title, cover, site, date. All but the title can be left out. -->
 <style>
-  body { display: flex; flex-direction: column; gap: 32px; padding: 48px; background: var(--background) }
-  .photo { width: 100%; height: 300px }
-  h1 { flex: 1; font-size: 84px; line-height: 1.05; line-clamp: 2; --min-font-size: 44px; text-transform: uppercase }
-  .foot { display: flex; justify-content: space-between; font-size: 26px; color: var(--accent) }
+  body { display: flex; flex-direction: column; gap: 28px; padding: 44px 48px; background: var(--accent) }
+  /* the ink is the color; for the photo as it is, remove the --dither */
+  .photo { width: 100%; height: 290px; color: var(--background); --dither: 4px }
+  h1 { flex: 1; font-size: 92px; line-height: 1; line-clamp: 2; --min-font-size: 44px; text-transform: uppercase; color: var(--background) }
+  .foot { display: flex; justify-content: space-between; font-size: 26px; font-weight: 700; color: var(--background) }
 </style>
 {{#cover}}<img class="photo" src="{{cover}}">{{/cover}}
 <h1>{{title}}</h1>

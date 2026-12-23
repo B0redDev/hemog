@@ -390,6 +390,13 @@ function color(label, name, { none = false } = {}) {
   return group(label, el("div", { className: "colors" }, ...(none ? [swatch("None", "transparent")] : []), ...swatches, swatch("White", "white", "#fff"), swatch("Black", "black", "#000"), any));
 }
 
+/** How a picture is printed, and in what ink. */
+function dots(ink = true) {
+  const size = now("--dither");
+  const options = [["As it is", "none"], ["Fine", "2px"], ["Dots", "4px"], ["Large", "8px"]].map(([label, value]) => [label, { "--dither": value }, size === value || (value === "none" && size === "0")]);
+  return [choice("Print", options), ...(ink && size !== "none" ? [color("Ink", "color")] : [])];
+}
+
 const set_ = (title, ...inside) => el("fieldset", {}, el("legend", {}, title), ...inside);
 
 function controls(node) {
@@ -405,7 +412,7 @@ function controls(node) {
       });
       return button;
     });
-    return [group("Shape", el("div", { className: "seg" }, ...buttons)), el("p", { className: "hint" }, "The photos of your latest items, always behind the rest.")];
+    return [group("Shape", el("div", { className: "seg" }, ...buttons)), ...dots(), el("p", { className: "hint" }, "The photos of your latest items, always behind the rest.")];
   }
   const text = Boolean(node.words);
   const image = node.tag === "img";
@@ -413,6 +420,7 @@ function controls(node) {
   const column = now("flex-direction") === "column";
   const free = now("position") === "absolute";
   const out = [];
+  if (image) out.push(set_("Picture", ...dots()));
   if (text) {
     const clamp = now("line-clamp");
     out.push(
@@ -449,7 +457,7 @@ function controls(node) {
   if (!image) {
     const value = now("background");
     const gradient = value.startsWith("linear-gradient");
-    out.push(set_("Background", color("Color", "background", { none: node.tag !== "body" }), ...(gradient ? [el("p", { className: "hint" }, "Now a gradient: change it in the code.")] : [])));
+    out.push(set_("Background", color("Color", "background", { none: node.tag !== "body" }), ...(gradient ? [el("p", { className: "hint" }, "Now a gradient: change its colors in the code."), ...dots(false)] : [])));
   }
   if (node.tag === "body") return out;
   out.push(

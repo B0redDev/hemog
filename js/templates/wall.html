@@ -1,9 +1,11 @@
-<!-- A home or list page: the items' photos as a tilted wall, the logo and the title bottom left.
+<!-- A home or list page: the items' photos as a tilted wall, printed in dots, the logo and the title bottom left.
      Names: title, items, logo. Use shape="landscape" for 16:9 photos such as videos. -->
 <style>
   body { background: var(--background) }
-  .sign { position: absolute; left: 56px; bottom: 56px; width: 520px; display: flex; flex-direction: column; align-items: flex-start; gap: 24px }
-  h1 { width: 100%; font-size: 44px; line-height: 1.15; line-clamp: 4; --min-font-size: 30px }
+  /* the ink is the color; for the photos as they are, remove the --dither */
+  hemog-wall { --dither: 4px }
+  .sign { position: absolute; left: 56px; bottom: 48px; width: 350px; display: flex; flex-direction: column; align-items: flex-start; gap: 24px }
+  h1 { width: 100%; font-size: 72px; line-height: 1.05; line-clamp: 5; --min-font-size: 32px; text-transform: uppercase }
 </style>
 <hemog-wall shape="portrait"></hemog-wall>
 <div class="sign">

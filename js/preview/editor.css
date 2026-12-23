@@ -57,7 +57,8 @@ header .row { gap: 0.5rem; margin-left: auto; }
 
 #stage { min-width: 0; padding: 1rem; background: radial-gradient(var(--line) 1px, transparent 1.2px) 0 0 / 14px 14px; }
 #fit { margin: 0 auto; }
-#frame { position: relative; background: #000; }
+/* a black card on a black page has to end somewhere */
+#frame { position: relative; outline: 1px solid var(--edge); background: #000; }
 #card { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; }
 #card:not([src]) { visibility: hidden; }
 .stale #card, .stale #cases img { opacity: 0.4; }

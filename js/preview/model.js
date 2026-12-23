@@ -7,7 +7,7 @@ const SIDES = ["top", "right", "bottom", "left"];
 const DEFAULTS = {
   "font-size": "32px", "line-height": "1.2", "text-align": "left", "text-transform": "none", "font-weight": "400", color: "var(--text)",
   background: "transparent", padding: "0", margin: "0", gap: "0", display: "block", "flex-direction": "row", "justify-content": "flex-start",
-  "align-items": "stretch", position: "static", width: "auto", height: "auto", "border-radius": "0", overflow: "visible", flex: "0",
+  "align-items": "stretch", position: "static", width: "auto", height: "auto", "border-radius": "0", overflow: "visible", flex: "0", "--dither": "none",
 };
 const PROPERTIES = [...Object.keys(DEFAULTS), ...SIDES, "inset", "background-color", "line-clamp", "--min-font-size"];
 const ELEMENTS = ["body", "div", "section", "article", "header", "footer", "main", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "style", "hemog-wall"];
@@ -309,7 +309,7 @@ const named = (name) => ({ html: (as) => `{{#${name}}}<p class="${as}">{{${name}
 /** What can be added, by name. */
 export const PIECES = {
   title: { label: "Title", html: (as) => `<h1 class="${as}">{{title}}</h1>`, css: "font-size: 64px; line-height: 1.1; line-clamp: 3; --min-font-size: 36px" },
-  cover: { label: "Photo", as: "photo", html: (as) => `{{#cover}}<img class="${as}" src="{{cover}}">{{/cover}}`, css: "width: 400px; height: 300px" },
+  cover: { label: "Photo", as: "photo", html: (as) => `{{#cover}}<img class="${as}" src="{{cover}}">{{/cover}}`, css: "width: 400px; height: 300px; --dither: 4px" },
   logo: { label: "Logo", html: (as) => `{{#logo}}<img class="${as}" src="{{logo}}">{{/logo}}`, css: "height: 64px" },
   site: { label: "Site name", ...named("site") },
   author: { label: "Author", ...named("author") },
@@ -318,7 +318,7 @@ export const PIECES = {
   category: { label: "Category", ...named("category") },
   excerpt: { label: "Excerpt", ...named("excerpt"), css: "font-size: 32px; line-clamp: 3" },
   box: { label: "Box", html: (as) => `<div class="${as}"></div>`, css: "width: 300px; height: 12px; background: var(--accent)" },
-  shade: { label: "Shade", html: (as) => `<div class="${as}"></div>`, css: "position: absolute; inset: 0; background: linear-gradient(to top, #000000cc, #00000000)" },
+  fade: { label: "Fade", html: (as) => `<div class="${as}"></div>`, css: "position: absolute; inset: 0; background: linear-gradient(to top, var(--background), transparent); --dither: 4px" },
   wall: { label: "Photo wall", html: () => `<hemog-wall shape="portrait"></hemog-wall>` },
 };
 

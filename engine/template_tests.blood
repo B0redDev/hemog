@@ -112,3 +112,48 @@ test "boxes go where a browser puts them" {
         assert boxes("<img><div style='height: 10px'></div>")? == [(0, 0, 400, 200), (0, 200, 1200, 10)]
     }
 }
+
+priv const PAPER: u32 = 0xffe0f0f0
+priv const INK: u32 = 0xff101010
+
+/// Dark, middle and light bands of 24 pixels, 24 tall, and how many pixels of each hold the ink once printed.
+priv fn inked(x: i64, dots: Dots, against: u32) -> (u64, u64, u64) {
+    let pixels: Vec<u8> = []
+    for _ in 0..24u64 {
+        for band in [20u8, 128u8, 235u8] {
+            for _ in 0..24u64 {
+                for _ in 0..3u64 { pixels.push(band) }
+                pixels.push(255)
+            }
+        }
+    }
+    print_dots(mut pixels, 72, 24, x, 0, dots, against)
+    let found: Vec<u64> = [0, 0, 0]
+    for i in 0..72 * 24u64 {
+        let c = std.bytes.load_u32_le(pixels, i * 4)
+        assert c == dots.ink || c == dots.ground
+        if c == dots.ink { found[i % 72 / 24] += 1 }
+    }
+    (found[0], found[1], found[2])
+}
+
+test "a photo in dots is never a negative, whichever of ink and paper is lighter" {
+    let whole: u64 = 24 * 24
+    let (dark, middle, bright) = inked(0, Dots { cell: 3, ink: INK, ground: PAPER }, PAPER)
+    assert dark == whole && bright == 0 && middle > whole / 4 && middle < whole
+    let (a, b, c) = inked(0, Dots { cell: 3, ink: PAPER, ground: INK }, INK)
+    assert a == 0 && c == whole && b == whole - middle
+}
+
+test "dots keep to the grid of the card wherever the photo is" {
+    // moved by a whole square of dots, the same picture; by less, the same light and dark
+    let there = inked(-48, Dots { cell: 3, ink: INK, ground: 0 }, PAPER)
+    assert there == inked(0, Dots { cell: 3, ink: INK, ground: 0 }, PAPER)
+    let (dark, _, bright) = inked(5, Dots { cell: 8, ink: INK, ground: 0 }, PAPER)
+    assert dark > bright
+}
+
+test "--dither is a size or none" {
+    assert refusal("<style>img { --dither: 4px } p { --dither: none } div { --dither: 1px }</style>") == "--dither: 1 should be a number from 2 to 40"
+    assert refusal("<style>img { --dither: 40px } hemog-wall { --dither: 2 }</style>") == "accepted"
+}

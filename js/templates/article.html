@@ -1,21 +1,22 @@
-<!-- An article or blog post: the text on the left, the first photo on the right.
+<!-- An article or blog post: the text on the left, the first photo on the right, printed in the accent color.
      Names: title, cover, category or else site, author, avatar, date. All but the title can be left out. -->
 <style>
   body { display: flex; background: var(--background) }
-  .text { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 64px }
+  .text { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 56px }
   .beside { width: 60% }
-  .photo { width: 40%; height: 100% }
-  .kicker { margin: 0 0 24px; font-size: 28px; text-transform: uppercase; color: var(--accent) }
-  h1 { font-size: 64px; line-height: 1.1; line-clamp: 4; --min-font-size: 34px }
+  /* the ink is the color; for the photo as it is, remove the --dither */
+  .photo { width: 40%; height: 100%; color: var(--accent); --dither: 4px }
+  .tag { margin: 0 0 28px; padding: 6px 16px; font-size: 28px; font-weight: 700; text-transform: uppercase; color: var(--background); background: var(--accent) }
+  h1 { width: 100%; font-size: 76px; line-height: 1.05; line-clamp: 4; --min-font-size: 38px; text-transform: uppercase }
   .by { display: flex; align-items: center; gap: 20px; font-size: 28px }
   /* margins here, not a gap above: without a byline the row takes no room */
-  .by img, .by p { margin: 40px 0 0 }
-  .by img { width: 64px; height: 64px; border-radius: 50% }
+  .by img, .by p { margin: 36px 0 0 }
+  .by img { width: 64px; height: 64px; --dither: 2px }
   .author { font-weight: 700 }
 </style>
 <div class="text {{#cover}}beside{{/cover}}">
-  {{#category}}<p class="kicker">{{category}}</p>{{/category}}
-  {{^category}}{{#site}}<p class="kicker">{{site}}</p>{{/site}}{{/category}}
+  {{#category}}<p class="tag">{{category}}</p>{{/category}}
+  {{^category}}{{#site}}<p class="tag">{{site}}</p>{{/site}}{{/category}}
   <h1>{{title}}</h1>
   <div class="by">
     {{#avatar}}<img src="{{avatar}}">{{/avatar}}

@@ -1,0 +1,92 @@
+namespace hemog
+
+// Ordered dithering: a picture printed in square dots of one ink, more of them where there is more of it.
+
+/// `cell` is the side of a dot in pixels, 0 for a picture left as it is. A `ground` that is transparent lets what is
+/// under the picture show between the dots.
+@derive(Copy)
+pub struct Dots { pub cell: u64 = 0, pub ink: u32 = 0, pub ground: u32 = 0 }
+
+/// The order in which the dots of an 8 × 8 square appear.
+const BAYER: [u8; 64] = [
+    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+    3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
+]
+
+/// How much there must be of something, from 0 to 1, for the dot at a place of the grid to be there.
+priv fn threshold(column: u64, row: u64) -> f64 { (BAYER[(row & 7) * 8 + (column & 7)].to_f64() + 0.5) / 64.0 }
+
+priv fn light(c: u32) -> u32 { ((c & 255) * 77 + ((c >> 8) & 255) * 150 + ((c >> 16) & 255) * 29) >> 8 }
+
+/// The darkest and the lightest of a picture, without the 2% at each end, so that a dull photo still has both.
+priv fn levels(tones: [i64]) -> (f64, f64) {
+    let counts: Vec<u64> = Vec.filled(256, 0)
+    let total: u64 = 0
+    for tone in tones {
+        if tone < 0 { continue }
+        counts[tone.to_u64()] += 1
+        total += 1
+    }
+    let cut = total / 50
+    let (low, high): (u64, u64) = (0, 255)
+    let seen = counts[0]
+    while low < 255 && seen <= cut {
+        low += 1
+        seen += counts[low]
+    }
+    seen = counts[255]
+    while high > 0 && seen <= cut {
+        high -= 1
+        seen += counts[high]
+    }
+    // a flat picture has nothing to stretch
+    if high < low + 24 { (0.0, 255.0) } else { (low.to_f64(), high.to_f64()) }
+}
+
+/// Prints an RGBA picture in dots, on a grid that starts at the corner of the card: (x, y) is where the picture goes.
+/// The ink draws the light parts when it is lighter than the paper `against`, and the dark ones when it is darker.
+pub fn print_dots(mut pixels: Vec<u8>, w: u64, h: u64, x: i64, y: i64, dots: Dots, against: u32) {
+    let cell = dots.cell
+    // whole squares of dots away, where no place is negative
+    let far = cell.to_i64() * 8 * 1024
+    let (from_x, from_y) = ((x + far).to_u64(), (y + far).to_u64())
+    let (dx, dy) = (from_x % cell, from_y % cell)
+    let (wide, tall) = ((w + dx + cell - 1) / cell, (h + dy + cell - 1) / cell)
+    let (left, top) = (from_x / cell, from_y / cell)
+    // the mean tone of each dot, or -1 where the picture is transparent
+    let tones: Vec<i64> = Vec.with_capacity(wide * tall)
+    for row in 0..tall {
+        let (y0, y1) = ((row * cell).saturating_sub(dy), std.num.min<u64>((row + 1) * cell - dy, h))
+        for column in 0..wide {
+            let (x0, x1) = ((column * cell).saturating_sub(dx), std.num.min<u64>((column + 1) * cell - dx, w))
+            let (sum, weight): (u64, u64) = (0, 0)
+            for py in y0..y1 {
+                for px in x0..x1 {
+                    let c = std.bytes.load_u32_le(pixels, (py * w + px) * 4)
+                    sum += light(c).to_u64() * (c >> 24).to_u64()
+                    weight += (c >> 24).to_u64()
+                }
+            }
+            tones.push(if weight * 2 < (y1 - y0) * (x1 - x0) * 255 { -1 } else { (sum / weight).to_i64() })
+        }
+    }
+    let (low, high) = levels(tones)
+    let bright = light(dots.ink) >= light(against)
+    let out = pixels.slice_mut(0, pixels.len())
+    for row in 0..tall {
+        let (y0, y1) = ((row * cell).saturating_sub(dy), std.num.min<u64>((row + 1) * cell - dy, h))
+        for column in 0..wide {
+            let (x0, x1) = ((column * cell).saturating_sub(dx), std.num.min<u64>((column + 1) * cell - dx, w))
+            let tone = tones[row * wide + column]
+            let color: u32 = if tone < 0 { 0 } else {
+                // dots cover less than their share of light, so the middle tones are held back
+                let amount = std.f64.clamp((tone.to_f64() - low) / (high - low), 0.0, 1.0).pow(1.25)
+                let there = if bright { amount } else { 1.0 - amount } > threshold(left + column, top + row)
+                if there { dots.ink } else { dots.ground }
+            }
+            for py in y0..y1 {
+                for px in x0..x1 { std.bytes.store_u32_le_slice(mut out, (py * w + px) * 4, color) }
+            }
+        }
+    }
+}

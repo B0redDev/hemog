@@ -67,6 +67,8 @@ pub struct Style {
     pub background: u32 = 0
     pub gradient: Gradient = Gradient {}
     pub radius: Length = Length.Auto
+    /// The side of the dots that an image, a gradient or the wall is printed in. 0 is not.
+    pub dither: u64 = 0
     /// `overflow: hidden`
     pub clip: bool = false
     pub absolute: bool = false

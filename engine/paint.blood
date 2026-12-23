@@ -95,9 +95,10 @@ priv fn between(at: u64, cells: u64) -> (u64, u64, u32) {
 }
 
 /// Lays the wall on the canvas with its shadow, faded into the background at the bottom and
-/// leftwards over 400 pixels from `edge`.
+/// leftwards over 400 pixels from `edge`. A wall in dots of side `cell` only thins out beside the title, and has no
+/// shadow: neither can be printed in one ink.
 @overflow(wrap)
-pub fn shade(mut canvas: Vec<u8>, layer: view image.Image, edge: u64, background: u32) fails { image.Error } {
+pub fn shade(mut canvas: Vec<u8>, layer: view image.Image, edge: u64, background: u32, cell: u64) fails { image.Error } {
     let dim = shadow(layer)
     let columns: Vec<(u64, u64, u32)> = [between(x, SHADOW_W) for x in 0..W]
     let level: Vec<u32> = Vec.filled(SHADOW_W, 0)
@@ -118,9 +119,10 @@ pub fn shade(mut canvas: Vec<u8>, layer: view image.Image, edge: u64, background
         for x in 0..W {
             let at = (y * W + x) * 4
             let (a, b, t) = columns[x]
-            let dimmed = (level[a] * (12 - t) + level[b] * t + 72) / 144
+            let dimmed = if cell > 0 { 0u32 } else { (level[a] * (12 - t) + level[b] * t + 72) / 144 }
             let alpha = layer.pixels[at + 3].to_u32()
-            let dark = std.num.min<u32>(std.num.max<u32>(low, left[x]), alpha)
+            let dark = if cell == 0 { std.num.min<u32>(std.num.max<u32>(low, left[x]), alpha) }
+                else if alpha > 0 && 1.0 - (x.to_f64() - edge.to_f64() - 50.0) / 90.0 > threshold(x / cell, y / cell) { 255u32 } else { 0u32 }
             for c in 0..3u64 {
                 let v = mix(canvas[at + c], 0, dimmed)
                 canvas[at + c] = mix(mix(v, layer.pixels[at + c].to_u32(), alpha), ground[c], dark)
