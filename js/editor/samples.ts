@@ -9,11 +9,14 @@ export const DATA = {
   site: "Example site",
   date: "2026-03-14",
   category: "Travel",
+  author: "Ada Lovelace",
   excerpt: "Twelve hours, two borders and one very good breakfast: what the slow way to get there is like.",
 };
 export const LOGO = new TextEncoder().encode(
   '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="64" height="64" fill="#dc1f3a"/><path d="M10 48 26 20l10 15 6-8 12 21z" fill="#0a0a0a"/><rect x="80" y="14" width="120" height="16" fill="#ece9e4"/><rect x="80" y="40" width="80" height="10" fill="#ece9e4"/></svg>',
 );
+export const ITEMS = SAMPLES.map(([title, badge]) => ({ title, badge }));
+
 async function jpegOf(canvas: OffscreenCanvas) {
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
   return new Uint8Array(await blob.arrayBuffer());
@@ -63,12 +66,12 @@ function portrait() {
   return jpegOf(canvas);
 }
 
-/** Twelve items, a photo to try in place of the first one, and an avatar. */
+/** A photo for each of the items, one to try in place of the first, and an avatar. */
 export async function samples() {
-  const [portraitPhoto, avatar, first, ...rest] = await Promise.all([
+  const [tall, avatar, ...photos] = await Promise.all([
     scene(1000, 1400),
     portrait(),
-    ...SAMPLES.map(async ([title, badge], i) => ({ title, badge, photo: await (i ? scene(800, 1000, i + 1) : scene(1600, 1000)) })),
+    ...SAMPLES.map((_, i) => (i ? scene(800, 1000, i + 1) : scene(1600, 1000))),
   ]);
-  return { items: [first, ...rest], portraitPhoto, avatar };
+  return { tall, avatar, photos };
 }

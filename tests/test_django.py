@@ -62,6 +62,13 @@ def test_draws_the_template_of_the_settings_with_the_extra_data(photo, template_
     assert close(image.getpixel((700, 100)), (0, 255, 0))
 
 
+def test_items_carry_their_own_data_when_there_is_a_template(photo, template_settings):
+    name = default_storage.save("covers/a.jpg", ContentFile(photo()))
+    url = card_url("A", [{"photo": name, "data": {"day": date(2026, 1, 2), "draft": None}, "secret": "x"}, {"photo": name}])
+    assert cards.load(token(url))[2] == [[name, "", "", {"day": "2026-01-02"}], [name, "", ""]]
+    assert Client().get(url).status_code == 200
+
+
 def test_tokens_carry_extra_data_only_when_there_is_some():
     signer = signing.Signer(salt=cards.SALT)
     assert len(signer.unsign_object(token(card_url("A", data={"draft": None})))) == 4

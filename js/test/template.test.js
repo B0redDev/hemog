@@ -29,10 +29,29 @@ test("a template draws a card, and an image in its data reaches it", async () =>
 
 test("a template draws the same bytes as the native engine", { skip: !existsSync(native) }, async () => {
   const avatar = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
-  const options = { title: "Perché l'eredità conta, in a title that wraps", data: { avatar } };
-  const { stdout, status } = spawnSync(native, { input: frame(options.title, [], { ...options, template }) });
+  const items = [{ photo: avatar, title: "One", topic: "Topic" }];
+  const options = { title: "Perché l'eredità conta, in a title that wraps", data: { avatar }, items };
+  const text = `${template}{{#items}}<p>{{topic}}</p>{{/items}}`;
+  const { stdout, status } = spawnSync(native, { input: frame(options.title, items, { ...options, template: text }) });
   assert.equal(status, 0);
-  assert.ok(stdout.equals((await render(template, options)).jpeg));
+  assert.ok(stdout.equals((await render(text, options)).jpeg));
+});
+
+test("an item shows any other field that it has, and an image among them", async () => {
+  const photo = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
+  const text = "<p>{{by}}</p>{{#items}}<p>{{topic}}: {{title}} {{badge}} {{n}} {{by}}</p>{{/items}}";
+  const loop = {};
+  loop.self = loop;
+  // what the template doesn't name is never read, even when it isn't JSON
+  const items = [{ photo, title: "One", badge: 7, topic: "Zelda", n: 0, loop, big: 1n }, { photo, title: "Two", by: "Bob" }];
+  const drawn = await render(text, { items, data: { by: "Ada" } });
+  const same = await render("<p>Ada</p><p>Zelda: One 7 0 Ada</p><p>: Two   Bob</p>", { items: [{ photo }, { photo }] });
+  assert.deepEqual(drawn.jpeg, same.jpeg);
+  const face = '{{#items}}<img src="{{face}}" style="width: 100px; height: 100px">{{/items}}';
+  const [red, none] = await Promise.all([render(face, { items: [{ photo, face: photo }] }), render(face, { items: [{ photo }] })]);
+  assert.notDeepEqual(red.jpeg, none.jpeg);
+  // an item can't pass for another photo, and the wall stays as it was
+  assert.deepEqual(frame("T", [{ photo, title: "One", topic: "Zelda" }]), frame("T", [{ photo, title: "One" }]));
 });
 
 test("a photo that can't be read leaves the card incomplete, one that isn't there doesn't", async () => {

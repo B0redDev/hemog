@@ -4,6 +4,7 @@ import json
 import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from itertools import repeat
 from pathlib import Path
 
 __all__ = ["Brand", "Card", "Item", "RenderError", "render", "wall"]
@@ -25,6 +26,8 @@ class Item:
     photo: bytes = field(repr=False)
     title: str = ""
     badge: str = ""  # a few characters in a disc: a score, a rank
+    # what else a template shows inside {{#items}}, such as {{topic}}; `bytes` are images, and `wall` ignores it
+    data: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -54,10 +57,11 @@ def frame(
     quality: int,
     fonts: tuple[bytes, ...] = (),
     images: Iterable[bytes] = (),
+    extras: Iterable[Mapping[str, object]] = (),
 ) -> bytes:
     """
     The engine's input: length-prefixed parts, described in engine/card.blood. `drawn` says what to draw; a template
-    also takes the regular `fonts`, and the `images` of its data after the photos.
+    also takes the regular `fonts`, the `images` of its data after the photos, and the `extras` of each item.
     """
     items = list(items)
     card = {
@@ -67,7 +71,7 @@ def frame(
         "background": brand.background,
         "text": brand.text,
         "accent": brand.accent,
-        "items": [{"title": item.title, "badge": item.badge} for item in items],
+        "items": [{**more, "title": item.title, "badge": item.badge} for item, more in zip(items, extras or repeat({}))],
     }
     parts = [json.dumps(card).encode(), brand.font, FALLBACK_FONT, brand.logo, brand.backdrop, *fonts]
     parts += [*(item.photo for item in items), *images]
@@ -127,11 +131,19 @@ def render(
     """
     if not template:
         raise ValueError("the template must be the HTML text, not empty")
-    values, images = {}, []
-    for name, value in (data or {}).items():
-        if isinstance(value, bytes):
-            images.append(value)
-            value = f"image:{len(images) - 1}"
-        values[name] = value
-    drawn = {"template": template, "data": values}
-    return run(frame(title, items, drawn, brand, quality, (brand.font_regular, REGULAR_FONT), images), threads, timeout)
+    images = []
+
+    def values(data):
+        out = {}
+        for name, value in data.items():
+            if isinstance(value, bytes):
+                images.append(value)
+                value = f"image:{len(images) - 1}"
+            out[name] = value
+        return out
+
+    items = list(items)
+    drawn = {"template": template, "data": values(data or {})}
+    extras = [values(item.data) for item in items]
+    fonts = (brand.font_regular, REGULAR_FONT)
+    return run(frame(title, items, drawn, brand, quality, fonts, images, extras), threads, timeout)

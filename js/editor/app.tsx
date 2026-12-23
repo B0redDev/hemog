@@ -3,10 +3,12 @@ import { STARTS, change, keepMine, live, openStarts, redo, save, startFrom, take
 import { Card } from "./card.tsx";
 import { Code, select } from "./code.tsx";
 import { Controls } from "./controls.tsx";
-import { drawAll, drawOne } from "./drawing.ts";
+import { isNothing, namesOf } from "./data.ts";
+import { drawOne } from "./drawing.ts";
 import { Layers } from "./layers.tsx";
 import { lineOf, locate } from "./model.ts";
-import { CASES, type Content, full, own, state, update } from "./store.ts";
+import { CASES, images, state, update } from "./store.ts";
+import { TryWith, fill } from "./trywith.tsx";
 
 function Header() {
   const [copied, setCopied] = useState("Copy");
@@ -30,31 +32,11 @@ function Header() {
   );
 }
 
-/** The names the template uses that have nothing to show, since a misspelt one is otherwise silent. */
-function empties() {
-  const { title, items, data, brand } = full();
-  const names: Record<string, unknown> = { title, items, cover: items[0].photo, logo: brand.logo, ...data };
-  const found = new Set<string>();
-  const open: string[] = [];
-  for (const [, mark, name] of state.model.text.matchAll(/\{\{\s*([#^/!]?)\s*([^{}]*?)\s*\}\}/g)) {
-    if (mark === "!") continue;
-    if (mark === "/") {
-      open.pop();
-      continue;
-    }
-    const ofItem = open.includes("items") && ["title", "badge", "photo"].includes(name);
-    const value = name.split(".").reduce<unknown>((at, key) => (at != null && Object.hasOwn(at, key) ? (at as Record<string, unknown>)[key] : undefined), names);
-    const nothing = value == null || value === false || value === "" || (Array.isArray(value) && !value.length);
-    if (name !== "." && !ofItem && nothing) found.add(`{{${name}}}`);
-    if (mark) open.push(mark === "#" ? name : "");
-  }
-  return [...found];
-}
-
 function Notes() {
   const { error, broken, model, ms } = state;
   const place = broken ? locate(model, error) : undefined;
-  const nothing = empties();
+  // a misspelt name is otherwise silent
+  const nothing = namesOf(model.text, state.content).filter(({ used, value, kind, name, each }) => used && isNothing(value) && !(kind === "image" && ((each ? `items.${name}` : name) in images || name === "avatar")));
   return (
     <div id="notes">
       <p id="error" role="status">{error}</p>
@@ -64,7 +46,11 @@ function Notes() {
           {place.meant && <button type="button" id="mend" onClick={() => change(model.text.slice(0, place.from) + place.meant + model.text.slice(place.to))}>Use {place.meant}</button>}
         </p>
       )}
-      {nothing.length > 0 && <p id="empty" class="hint">Empty in this card: {nothing.join(", ")}</p>}
+      {nothing.length > 0 && (
+        <p id="empty" class="hint">
+          Empty in this card:{nothing.map((name) => <>{" "}<button type="button" class="link" onClick={() => fill(name)}>{`{{${name.name}}}`}</button></>)}
+        </p>
+      )}
       <p id="hint" class="hint"><span id="time">{ms === undefined ? "Loading the engine…" : `Drawn in ${Math.round(ms)} ms. Drag anything to move it; click again for what is underneath.`}</span></p>
     </div>
   );
@@ -88,57 +74,6 @@ const Cases = () => (
     ))}
   </div>
 );
-
-function put(content: Partial<Content>) {
-  update({ content: { ...state.content, ...content } });
-  drawAll();
-}
-
-const File = ({ label, name, accept }: { label: string; name: keyof typeof own; accept: string }) => (
-  <label class="field">
-    {label}
-    <input
-      id={`own-${name}`}
-      type="file"
-      accept={accept}
-      onChange={async ({ currentTarget: { files } }) => {
-        if (!files?.[0]) return;
-        own[name] = new Uint8Array(await files[0].arrayBuffer());
-        put(name === "photo" ? { photo: "own" } : {});
-      }}
-    />
-  </label>
-);
-
-function TryWith() {
-  const { content } = state;
-  return (
-    <div id="content">
-      <p class="hint">What the card shows here. It isn't part of the template.</p>
-      <label class="field">Title <textarea id="title" rows={2} autocomplete="off" value={content.title} onInput={({ currentTarget }) => put({ title: currentTarget.value })} /></label>
-      <fieldset>
-        <legend>First photo</legend>
-        <div class="row">
-          {([["Wide", "wide"], ["Tall", "tall"], ["Yours", "own"]] as const).map(([label, photo]) => (
-            <label><input type="radio" name="photo" value={photo} disabled={photo === "own" && !own.photo} checked={content.photo === photo} onChange={() => put({ photo })} /> {label}</label>
-          ))}
-        </div>
-        <File label="Your photo" name="photo" accept="image/*" />
-      </fieldset>
-      <fieldset>
-        <legend>Your brand</legend>
-        <div class="row">
-          {([["Background", "background"], ["Text", "text"], ["Accent", "accent"]] as const).map(([label, id]) => (
-            <label><input type="color" id={id} value={content[id]} onInput={({ currentTarget }) => put({ [id]: currentTarget.value })} /> {label}</label>
-          ))}
-        </div>
-        <File label="Logo" name="logo" accept="image/*" />
-        <File label="Bold font (.ttf)" name="font" accept=".ttf,font/ttf" />
-      </fieldset>
-      <p class="hint">Your files stay in this browser: nothing is uploaded.</p>
-    </div>
-  );
-}
 
 const Panel = () => (
   <aside id="panel" aria-label="Controls">

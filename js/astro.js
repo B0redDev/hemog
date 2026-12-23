@@ -23,9 +23,10 @@ const isImage = (value) =>
   value instanceof Uint8Array || value instanceof ArrayBuffer || value instanceof URL || (value?.src && value.format);
 
 /** A template's data, with its images read: one that can't be is "", the empty image. */
-async function readData(data, base) {
+async function readData(data, base, template) {
   const entries = await Promise.all(
-    Object.entries(data ?? {}).map(async ([key, value]) => [key, isImage(value) ? ((await read(value, base)) ?? "") : value]),
+    // an image that the template never names would be fetched for nothing
+    Object.entries(data ?? {}).filter(([key]) => template.includes(key)).map(async ([key, value]) => [key, isImage(value) ? ((await read(value, base)) ?? "") : value]),
   );
   return Object.fromEntries(entries);
 }
@@ -34,9 +35,9 @@ async function readData(data, base) {
 export function card(describe) {
   return async function GET(context) {
     const { title, items, template, data, ...options } = await describe(context);
-    const photos = await Promise.all([...items].map(async (item) => ({ ...item, photo: await read(item.photo, context.url) })));
+    const photos = await Promise.all([...items].map(async ({ photo, ...item }) => ({ ...(template ? await readData(item, context.url, template) : item), photo: await read(photo, context.url) })));
     const { jpeg, complete } = template
-      ? await render(template, { ...options, title, items: photos, data: await readData(data, context.url) })
+      ? await render(template, { ...options, title, items: photos, data: await readData(data, context.url, template) })
       : await wall(title, photos, options);
     // an incomplete card may be missing a photo that will be back soon
     const age = complete ? 86400 : 600;

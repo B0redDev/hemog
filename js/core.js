@@ -20,13 +20,13 @@ const isBytes = (value) => value instanceof Uint8Array || value instanceof Array
 /** The engine's input: length-prefixed parts, described in engine/card.blood. */
 export function frame(title, items, { shape = "portrait", brand = {}, quality = 85, template, data = {} } = {}) {
   const { font: own, fontRegular: ownRegular, logo, backdrop, ...colors } = brand;
-  const labels = items.map(({ title = "", badge = "" }) => ({ title: String(title), badge: String(badge) }));
   // the bytes in a template's data travel as parts after the photos, which the data points to
   const extra = [];
-  const drawn =
-    template === undefined
-      ? { shape }
-      : { template, data: Object.fromEntries(Object.entries(data).map(([key, value]) => [key, isBytes(value) ? `image:${extra.push(value) - 1}` : value])) };
+  const values = (from) => Object.fromEntries(Object.entries(from).map(([key, value]) => [key, isBytes(value) ? `image:${extra.push(value) - 1}` : value]));
+  // of an item, only what the template names: the rest may be large, private or not even JSON
+  const named = ({ photo, ...item }) => (template === undefined ? {} : values(Object.fromEntries(Object.entries(item).filter(([key]) => template.includes(key)))));
+  const labels = items.map((item) => ({ ...named(item), title: String(item.title ?? ""), badge: String(item.badge ?? "") }));
+  const drawn = template === undefined ? { shape } : { template, data: values(data) };
   const card = encoder.encode(JSON.stringify({ title: String(title), ...drawn, quality, ...colors, items: labels }));
   fallback ??= decode(font);
   // only a template has regular text: a wall's frame stays as it was

@@ -6,6 +6,8 @@ export interface Item<Photo = Bytes> {
   title?: string;
   /** A few characters in a disc: a score, a rank. */
   badge?: string | number;
+  /** Anything else a template shows inside `{{#items}}`, such as `{{topic}}`. Bytes are images. `wall` ignores it. */
+  [name: string]: unknown;
 }
 
 /** What makes a site's cards its own. Colors are `#rrggbb`. */

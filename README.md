@@ -42,7 +42,7 @@ npx hemog preview card.html
 
 ![The editor: the elements of the card on the left, the card in the middle with its title chosen, its controls on the right, and below the same card with a short title, a very long one, without a photo and with only a title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/editor.webp)
 
-Drag anything on the card to move it, and its squares to resize it: the rest stays where it is. It snaps to the margins, to the middle and to what is beside it, and holds on to the nearest corner, so that a longer title grows away from the edge instead of over it. The list on the left changes what is over what. Below the card, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
+Drag anything on the card to move it, and its squares to resize it: the rest stays where it is. It snaps to the margins, to the middle and to what is beside it, and holds on to the nearest corner, so that a longer title grows away from the edge instead of over it. The list on the left changes what is over what. Below the card, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. **Try with…** has a field for every name in the template, so that you see the card with your own content, one value at a time or pasted as JSON. A name of your own, such as `platform`, goes on the card as you add it. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
 
 | `cover.html` | `article.html` |
 |---|---|
@@ -88,9 +88,10 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 ### Names
 
 - `{{title}}`, and `{{cover}}`, the first photo that can be read.
-- `{{#items}}…{{/items}}` repeats for every item, with its `{{title}}`, `{{badge}}` and `{{photo}}`. `{{items.0.photo}}` picks one.
+- `{{#items}}…{{/items}}` repeats for every item, with its `{{title}}`, `{{badge}}` and `{{photo}}`. `{{items.0.photo}}` picks one. An item can have any other name too, such as `{{topic}}`: see below.
 - `{{logo}}` and `{{backdrop}}`, from the brand.
 - Everything you pass in `data`. Bytes there are images: `<img src="{{avatar}}">`. PHP wraps them in `new Image($bytes)`; Django's tag takes only text.
+- What else an item has: `{ photo, title, topic: "Zelda" }` in JavaScript and Astro, `Item(photo, title, data={"topic": "Zelda"})` in Python and PHP (`data: ['topic' => 'Zelda']`), and a `data` in each item in Django, whose signed URLs can be read by anyone.
 - WordPress adds `site`, and for posts `author`, `date`, `category` and `excerpt`. EmDash adds `site`, and for entries `author` and `date`. Django adds `site` when `HEMOG` has it.
 
 `{{#name}}…{{/name}}` also shows its inside only when there is a value, and `{{^name}}…{{/name}}` only when there isn't. What a name holds is always text, never HTML.

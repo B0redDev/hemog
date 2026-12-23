@@ -20,7 +20,7 @@ def card(request, token):
         shape, title, rows, data = load(token)
     except BadSignature:
         raise Http404
-    items = [Item(read(name), text, badge) for name, text, badge in rows]
+    items = [Item(read(name), *fields) for name, *fields in rows]
     if html := template():
         drawn = render(html, title, items, data={"site": site(), **data}, brand=brand())
     else:

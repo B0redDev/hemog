@@ -62,14 +62,24 @@ def value(item, key):
 
 def row(item):
     photo = value(item, "photo")
-    return [str(getattr(photo, "name", photo) or ""), str(value(item, "title")), str(value(item, "badge"))]
+    fields = [str(getattr(photo, "name", photo) or ""), str(value(item, "title")), str(value(item, "badge"))]
+    more = plain(value(item, "data") or {}) if template() else {}
+    return [*fields, more] if more else fields
+
+
+def plain(data):
+    """The values of `data` as a token can hold them."""
+    return {
+        key: each if isinstance(each, (str, int, float)) else str(each) for key, each in data.items() if each is not None
+    }
 
 
 def card_url(title, items=(), shape="portrait", data=None):
     """
     The path of a card. Items are dicts or objects with `photo` (an image field or a storage name), `title` and `badge`;
-    those without a photo are skipped. `data` has more values for the template: None is left out, and what isn't a
-    string, a number or a boolean goes through str().
+    those without a photo are skipped. `data` has more values for the template, and so can each item in a `data` of its
+    own: None is left out, and what isn't a string, a number or a boolean goes through str(). All of it can be read in
+    the URL.
     """
     rows = []
     for item in items:
@@ -78,12 +88,7 @@ def card_url(title, items=(), shape="portrait", data=None):
         if (fields := row(item))[0]:
             rows.append(fields)
     card = [look(), shape, str(title), rows]
-    extra = {
-        key: each if isinstance(each, (str, int, float)) else str(each)
-        for key, each in (data or {}).items()
-        if each is not None
-    }
-    if extra:  # without it the token is as it has always been
+    if extra := plain(data or {}):  # without it the token is as it has always been
         card.append(extra)
     token = signing.Signer(salt=SALT).sign_object(card, compress=True)
     return reverse("hemog:card", args=[token])

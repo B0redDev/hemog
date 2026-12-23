@@ -17,6 +17,14 @@ CARD = """<style>
 <div class="text"><h1>{{title}}</h1><p>{{author}}</p></div>"""
 
 
+def test_an_item_shows_what_else_it_has(photo):
+    html = '{{#items}}<p>{{topic}} {{title}}</p><img src="{{face}}" style="width: 90px; height: 90px">{{/items}}'
+    face = photo("#cc3333")
+    drawn = render(html, items=[Item(photo(), "One", data={"topic": "Zelda", "title": "no", "face": face})])
+    same = render('<p>Zelda One</p><img src="{{face}}" style="width: 90px; height: 90px">', items=[Item(photo())], data={"face": face})
+    assert drawn.jpeg == same.jpeg
+
+
 def test_draws_the_title_the_photos_and_the_data(photo):
     items = [Item(photo())]
     data = {"author": "Ada", "avatar": photo("#cc3333"), "mark": photo("#33cc33", kind="PNG")}

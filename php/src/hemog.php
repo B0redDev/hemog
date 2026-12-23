@@ -15,11 +15,13 @@ final class Item
     /**
      * @param string $photo the encoded photo; empty when it could not be fetched
      * @param string $badge a few characters in a disc: a score, a rank
+     * @param array<string, mixed> $data what else a template shows inside {{#items}}; images as Image
      */
     public function __construct(
         public readonly string $photo,
         public readonly string $title = '',
         public readonly string $badge = '',
+        public readonly array $data = [],
     ) {
     }
 }
@@ -113,12 +115,21 @@ final class Hemog
             throw new \ValueError('the template must be the HTML text, not empty');
         }
         $images = [];
-        foreach ($data as $name => $value) {
-            if ($value instanceof Image) {
-                $data[$name] = 'image:' . \count($images);
-                $images[] = $value->bytes;
+        $values = static function (array $data) use (&$images): array {
+            foreach ($data as $name => $value) {
+                if ($value instanceof Image) {
+                    $data[$name] = 'image:' . \count($images);
+                    $images[] = $value->bytes;
+                }
             }
-        }
+
+            return $data;
+        };
+        $data = $values($data);
+        $items = array_map(
+            static fn (Item $item): Item => new Item($item->photo, $item->title, $item->badge, $values($item->data)),
+            \is_array($items) ? $items : iterator_to_array($items, false),
+        );
         $regular = [$brand->fontRegular, (string) file_get_contents(self::FONT_REGULAR)];
         // an empty array would be encoded as a list
         $drawn = ['template' => $template, 'data' => (object) $data];
@@ -202,7 +213,7 @@ final class Hemog
     {
         $labels = $photos = [];
         foreach ($items as $item) {
-            $labels[] = ['title' => $item->title, 'badge' => $item->badge];
+            $labels[] = ['title' => $item->title, 'badge' => $item->badge] + (isset($drawn['template']) ? $item->data : []);
             $photos[] = $item->photo;
         }
         $card = json_encode(['title' => $title] + $drawn + [

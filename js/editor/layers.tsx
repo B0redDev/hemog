@@ -1,6 +1,7 @@
 // The elements in the order they are drawn, which is changed by dragging them.
-import { change, choose, movable, reorder } from "./actions.ts";
-import { type Node, PIECES, type Where, add, canMove, describe, parse, within } from "./model.ts";
+import { choose, insert, movable, reorder } from "./actions.ts";
+import { leaves, namesOf } from "./data.ts";
+import { type Node, PIECES, type Where, canMove, describe, pieceOf, within } from "./model.ts";
 import { redraw, state } from "./store.ts";
 
 let row: { node: Node; y: number; moving: boolean; to?: { target: Node; where: Where } } | undefined;
@@ -49,19 +50,22 @@ function end(keep: boolean) {
 }
 export const giveUpRow = () => end(false);
 
+/** What shows each of the names that aren't among the pieces already. */
+function yours() {
+  const names = namesOf(state.model.text, state.content).filter(({ name, each }) => !each && !(name in PIECES));
+  return names.flatMap(({ name, kind, value }) => leaves(name, value).map((leaf) => pieceOf(leaf, leaf === name ? value : undefined, kind === "image")));
+}
+
 function addPiece(event: Event & { currentTarget: HTMLSelectElement }) {
   const kind = event.currentTarget.value;
   event.currentTarget.value = "";
-  const { model, chosen } = state;
-  const known = new Set(model.nodes.map(({ tag, classes }) => `${tag}.${classes}`));
-  const text = add(model, kind, chosen ? model.nodes[chosen] : undefined);
-  const added = parse(text).nodes.findIndex(({ tag, classes }) => !known.has(`${tag}.${classes}`));
-  change(text, { chosen: Math.max(added, 0), places: [] });
+  insert(yours().find(({ label }) => `data ${label}` === kind) ?? kind);
 }
 
 export function Layers() {
   const { model, chosen } = state;
   const { to } = row ?? {};
+  const own = yours();
   // after an element is after all there is in it
   const mark = to && (to.where === "after" ? model.nodes.findLast((node) => within(node, to.target)) : to.target);
   return (
@@ -94,6 +98,7 @@ export function Layers() {
       <select id="add" onChange={addPiece}>
         <option value="">+ Add…</option>
         {Object.entries(PIECES).map(([kind, { label }]) => <option value={kind}>{label}</option>)}
+        {own.length > 0 && <optgroup label="Your data">{own.map(({ label }) => <option value={`data ${label}`}>{label}</option>)}</optgroup>}
       </select>
     </nav>
   );

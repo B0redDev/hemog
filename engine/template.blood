@@ -55,8 +55,9 @@ priv fn drawn(file: [u8], w: u32, h: u32) -> image.Image fails { image.Error, sv
     crop(image.Image { w: whole.width.to_u32(), h: whole.height.to_u32(), pixels: move whole.pixels }, w, h)?
 }
 
-/// What every template can show, as JSON.
-priv fn basics(card: view Card, input: [u8], parts: view Vec<Part>) -> str {
+/// What every template can show, as JSON. An item keeps whatever else it has in the card's own JSON.
+priv fn basics(card: view Card, json: [u8], input: [u8], parts: view Vec<Part>) -> str fails { std.json.Bad } {
+    let own = std.json.Cursor.new(json).field("items")?
     let list = ""
     let cover = ""
     for i in 0..card.items.len() {
@@ -66,7 +67,13 @@ priv fn basics(card: view Card, input: [u8], parts: view Vec<Part>) -> str {
         if cover.is_empty() { cover = photo.clone() }
         if i > 0 { list.push(",") }
         let (title, badge) = (std.json.encode(item.title), std.json.encode(item.badge))
-        list.push("{\"title\":$title,\"badge\":$badge,\"photo\":\"$photo\"}")
+        // the first of two equal keys counts: these win over the item's
+        list.push("{\"title\":$title,\"badge\":$badge,\"photo\":\"$photo\"")
+        if own.next_elem()? is .Some(item) {
+            let rest = (std.bytes.to_str(item.raw()?) ?? "{}")[1..].trim()
+            if rest != "}" { list.push(",") }
+            list.push(rest)
+        } else { list.push("}") }
     }
     let logo = if parts[3].to > parts[3].from { "logo" } else { "" }
     let backdrop = if parts[4].to > parts[4].from { "backdrop" } else { "" }
@@ -83,7 +90,7 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
         if template.is_empty() { return .None }
         if parts.len() < FIXED { fail BadInput { reason: "a template's frame needs two more fonts" } }
         let card = parse(json, parts.view_of()[FIXED..])?
-        expand(template, c.field("data")?.raw()?, basics(card, input, parts))?
+        expand(template, c.field("data")?.raw()?, basics(card, json, input, parts))?
     } catch {
         std.json.Bad { at, .. } => fail BadInput { reason: "bad card JSON at byte $at" }
         BadInput { reason } => fail BadInput { reason }

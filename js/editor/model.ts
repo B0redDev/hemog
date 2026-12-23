@@ -604,7 +604,7 @@ export function resize(model: Model, node: Node, box: Box, frame: Box, { width, 
 const named = (name: string) => ({ html: (as: string) => `{{#${name}}}<p class="${as}">{{${name}}}</p>{{/${name}}}`, css: "font-size: 32px" });
 
 /** What can be added, by name. */
-interface Piece { label: string; as?: string; html: (as: string) => string; css?: string }
+export interface Piece { label: string; as?: string; html: (as: string) => string; css?: string }
 export const PIECES: Record<string, Piece> = {
   title: { label: "Title", html: (as) => `<h1 class="${as}">{{title}}</h1>`, css: "font-size: 64px; line-height: 1.1; line-clamp: 3; --min-font-size: 36px" },
   cover: { label: "Photo", as: "photo", html: (as) => `{{#cover}}<img class="${as}" src="{{cover}}">{{/cover}}`, css: "width: 400px; height: 300px; --dither: 4px" },
@@ -621,15 +621,16 @@ export const PIECES: Record<string, Piece> = {
 };
 
 /** Adds a piece after `node`, or inside it when it is a box without words. */
-export function add(model: Model, kind: string, node?: Node) {
+export function add(model: Model, what: string | (Piece & { as: string }), node?: Node) {
   const { text, nodes, styles } = model;
-  const piece = PIECES[kind];
+  const piece = typeof what === "string" ? PIECES[what] : what;
+  const kind = typeof what === "string" ? what : what.as;
   const taken = new Set(nodes.flatMap(({ classes }) => classes).concat(model.rules.flatMap(({ selectors }) => selectors.flatMap(({ steps }) => steps.flatMap(({ classes }) => classes)))));
   let as = piece.as ?? kind;
   for (let n = 2; taken.has(as); n++) as = `${piece.as ?? kind}${n}`;
   const line = piece.html(as);
   let out;
-  if (kind === "wall") {
+  if (piece === PIECES.wall) {
     // behind everything, and nowhere but right inside the body
     const at = nodes[0].at >= 0 ? nodes[0].inner : styles.length ? Math.min(find(text, ">", styles.at(-1)!.to) + 1, text.length) : 0;
     out = splice(text, at, at, `\n${line}`);
@@ -651,6 +652,16 @@ export function add(model: Model, kind: string, node?: Node) {
   return piece.css ? addRule(out, parse(out), `.${as} { ${piece.css} }`) : out;
 }
 
+/** A piece that shows a name of your own: a line, a list of lines, the first line of each thing in a list, or an image. */
+export function pieceOf(name: string, value: unknown, image: boolean): Piece & { as: string } {
+  const as = name.replace(/[^\w-]+/g, "-").replace(/^(?=\d)/, "n");
+  if (image) return { label: name, as, html: (as) => `{{#${name}}}<img class="${as}" src="{{${name}}}">{{/${name}}}`, css: "width: 120px; height: 120px" };
+  if (!Array.isArray(value)) return { label: name, as, ...named(name) };
+  const [first] = value;
+  const key = typeof first === "object" && first !== null ? Object.keys(first).find((key) => typeof first[key] !== "object") : undefined;
+  return { label: name, as, html: (as) => `<div class="${as}">{{#${name}}}<p>{{${key ?? "."}}}</p>{{/${name}}}</div>`, css: `display: flex; ${key ? "flex-direction: column; gap: 12px" : "gap: 20px"}; font-size: 28px` };
+}
+
 const NAMES = Object.fromEntries(Object.entries(PIECES).map(([name, { label }]) => [name, label]));
 
 /** What to call a node, and what it shows. */
@@ -660,6 +671,7 @@ export function describe(node: Node) {
   const shown = node.tag === "img" ? (node.attributes.src?.value ?? "") : node.words;
   const name = shown.match(/^\{\{\s*([\w.]+)\s*\}\}$/)?.[1];
   const own = node.classes[0] ?? node.id;
+  if (name === ".") return { label: "Each one", detail: "{{.}}" };
   if (name) return { label: NAMES[name] ?? name, detail: `{{${name}}}` };
   if (shown) return { label: node.tag === "img" ? "Image" : "Text", detail: shown };
   return { label: own ? own[0].toUpperCase() + own.slice(1) : "Box", detail: node.tag };

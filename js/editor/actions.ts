@@ -1,7 +1,7 @@
 // Everything that can be done to the template, to its file and to what is chosen.
 import { drawAll, drawOne } from "./drawing.ts";
-import { type Box, type Moved, type Node, type Place, type Where, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, within } from "./model.ts";
-import { boxes, state, update } from "./store.ts";
+import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, within } from "./model.ts";
+import { boxes, recall, state, update } from "./store.ts";
 
 /** ?live: the template is a file that `hemog preview` serves and saves. */
 export const live = new URLSearchParams(location.search).has("live");
@@ -98,6 +98,15 @@ export function reorder(node: Node, target: Node, where: Where) {
     put.text = placeAt(now, now.nodes[put.index], box, room);
   }
   follow(put);
+}
+
+/** Adds a piece after the chosen element, or in it, and chooses it. */
+export function insert(piece: Parameters<typeof add>[1]) {
+  const { model, chosen } = state;
+  const known = new Set(model.nodes.map(({ tag, classes }) => `${tag}.${classes}`));
+  const text = add(model, piece, chosen ? model.nodes[chosen] : undefined);
+  const added = parse(text).nodes.findIndex(({ tag, classes }) => !known.has(`${tag}.${classes}`));
+  change(text, { chosen: Math.max(added, 0), places: [] });
 }
 
 /** Another one of the chosen element; a free one a little to the side, or it would hide the first. */
@@ -203,6 +212,7 @@ async function load() {
   // changes here that aren't in the file are never thrown away
   if (text !== state.stored && text !== disk) return update({ conflict: true });
   if (text) return takeFile();
+  recall();
   update({ stored: disk });
   show(disk, titleOf(disk), []);
   if (!disk.trim()) openStarts();
@@ -210,6 +220,7 @@ async function load() {
 
 export async function open() {
   if (!live) {
+    recall();
     const text = sessionStorage.getItem("hemog-text") || (await fetchStart("cover")) || "<h1>{{title}}</h1>";
     return show(text, titleOf(text), []);
   }
