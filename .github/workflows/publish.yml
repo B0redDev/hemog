@@ -1,0 +1,76 @@
+# Sends the files attached to a GitHub release to PyPI, npm and WordPress.org. Nothing is compiled here:
+# attach every file to a draft release first, then publish it. A version already published is skipped.
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to publish, such as v0.4.0
+        required: true
+
+permissions: {}
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # PyPI trusts this workflow: no token is stored
+    steps:
+      - run: gh release download "$TAG" --dir dist --pattern '*.whl' --pattern '*.tar.gz'
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
+
+  npm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusts this workflow: no token is stored
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: gh release download "$TAG" --pattern '*.tgz'
+      - run: |
+          if [ -n "$(npm view "hemog@${TAG#v}" version 2>/dev/null)" ]; then
+            echo "hemog ${TAG#v} is already on npm"
+          else
+            npm publish ./*.tgz
+          fi
+
+  wordpress:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+      SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+    steps:
+      - if: env.SVN_USERNAME == ''
+        run: echo "::notice::WordPress.org skipped, SVN_USERNAME is not set"
+      - if: env.SVN_USERNAME != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.SVN_USERNAME != ''
+        run: |
+          gh release download "$TAG" --pattern hemog-wordpress.zip
+          unzip -q hemog-wordpress.zip -d build
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - if: env.SVN_USERNAME != ''
+        uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
+        env:
+          SLUG: hemog
+          BUILD_DIR: build/hemog
+          ASSETS_DIR: wordpress/.wordpress-org
