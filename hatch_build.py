@@ -8,7 +8,11 @@ from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-TAGS = {("Linux", "x86_64"): "manylinux_2_34_x86_64", ("Darwin", "arm64"): "macosx_15_0_arm64"}
+TAGS = {
+    ("Linux", "x86_64"): "manylinux_2_34_x86_64",
+    ("Linux", "aarch64"): "manylinux_2_34_aarch64",
+    ("Darwin", "arm64"): "macosx_14_0_arm64",
+}
 
 
 class CustomBuildHook(BuildHookInterface):

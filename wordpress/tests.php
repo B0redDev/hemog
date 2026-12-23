@@ -106,6 +106,7 @@ delete_option( SETTINGS );
 $check( 'removing it restores the previous key', key( $id ) === $plain );
 wp_delete_post( $id, true );
 
+delete_option( UNREAD );
 lacks( 7, true );
 lacks( 8, true );
 lacks( 7, false );

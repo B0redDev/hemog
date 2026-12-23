@@ -1,0 +1,48 @@
+# Builds and tests the engine where we have no machine of our own: Linux on ARM and macOS. The wheels it makes are
+# attached to a release by hand, like the others.
+name: Engines
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [engines]
+
+permissions:
+  contents: read
+
+env:
+  BLOOD: 0.0.19
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest of each, so that the engine runs on newer ones too
+        os: [ubuntu-22.04-arm, macos-14]
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL "https://github.com/anomalyco/blood/raw/v$BLOOD/tools/install/install.sh" | sh -s -- --version "$BLOOD"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv build --wheel
+      - run: uv run pytest
+      - run: |
+          file python/hemog/bin/hemog
+          if [ "$RUNNER_OS" = Linux ]; then
+            objdump -T python/hemog/bin/hemog | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          else
+            otool -L python/hemog/bin/hemog; otool -l python/hemog/bin/hemog | grep -A3 LC_BUILD_VERSION
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.os }}
+          path: dist/*.whl
