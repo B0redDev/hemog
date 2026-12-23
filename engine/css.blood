@@ -230,6 +230,8 @@ priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadIn
         "line-clamp" => s.max_lines = number(name, value, 1.0, 100.0)?.to_u64(),
         "--min-font-size" => s.min_font_size = pixels(name, value, 1.0)?.round(),
         "font-family" | "font-style" => fail BadInput { reason: "$name: a card has one font, the brand's" },
+        "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => fail BadInput { reason: "unsupported CSS property: $name: write margin: top right bottom left" },
+        "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => fail BadInput { reason: "unsupported CSS property: $name: write padding: top right bottom left" },
         _ => fail BadInput { reason: "unsupported CSS property: $name" },
     }
 }

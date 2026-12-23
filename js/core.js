@@ -18,7 +18,7 @@ let fallback, fallbackRegular;
 const isBytes = (value) => value instanceof Uint8Array || value instanceof ArrayBuffer;
 
 /** The engine's input: length-prefixed parts, described in engine/card.blood. */
-export function frame(title, items, { shape = "portrait", brand = {}, quality = 85, template, data = {} } = {}) {
+export function frame(title, items, { shape = "portrait", brand = {}, quality = 85, template, data = {}, review } = {}) {
   const { font: own, fontRegular: ownRegular, logo, backdrop, ...colors } = brand;
   // the bytes in a template's data travel as parts after the photos, which the data points to
   const extra = [];
@@ -26,7 +26,7 @@ export function frame(title, items, { shape = "portrait", brand = {}, quality = 
   // of an item, only what the template names: the rest may be large, private or not even JSON
   const named = ({ photo, ...item }) => (template === undefined ? {} : values(Object.fromEntries(Object.entries(item).filter(([key]) => template.includes(key)))));
   const labels = items.map((item) => ({ ...named(item), title: String(item.title ?? ""), badge: String(item.badge ?? "") }));
-  const drawn = template === undefined ? { shape } : { template, data: values(data) };
+  const drawn = template === undefined ? { shape } : { template, data: values(data), ...(review && { review }) };
   const card = encoder.encode(JSON.stringify({ title: String(title), ...drawn, quality, ...colors, items: labels }));
   fallback ??= decode(font);
   // only a template has regular text: a wall's frame stays as it was
@@ -104,11 +104,12 @@ export function engine(load) {
       }
       return draw(frame(title, [...items], options));
     },
-    async render(template, options = {}) {
+    /** With `review`, the warnings also say what is wrong with the design: that is for whoever is making it. */
+    async render(template, options = {}, review = false) {
       check(options, ["title", "items", "data", "brand", "quality"]);
       const { title = "", items = [], data, brand, quality } = options;
       if (typeof template !== "string" || !template) throw new TypeError("the template must be the HTML text, not empty");
-      return draw(frame(title, [...items], { template, data, brand, quality }));
+      return draw(frame(title, [...items], { template, data, brand, quality, review }));
     },
     /** Where the elements with a `data-at` are drawn, for an editor: `size` is that of their text, once it fits. */
     async boxes(template, { title = "", items = [], data, brand } = {}) {

@@ -71,6 +71,30 @@ test("preview serves the page and the file, and says when it is saved", { timeou
   assert.equal(readFileSync(file, "utf8"), "<h1>edited</h1>");
 });
 
+test("render draws the card and its difficult cases, and says what is wrong", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "hemog-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const run = (html, json) => {
+    writeFileSync(join(folder, "card.html"), html);
+    if (json) writeFileSync(join(folder, "card.json"), JSON.stringify(json));
+    const { status, stdout, stderr } = spawnSync(process.execPath, [cli, "render", join(folder, "card.html")], { encoding: "utf8" });
+    return { status, said: stdout + stderr };
+  };
+  const good = run('<style>h1 { font-size: 80px; line-clamp: 3; --min-font-size: 40px }</style><h1>{{title}}</h1>{{#site}}<p>{{site}}</p>{{/site}}');
+  assert.equal(good.status, 0);
+  assert.match(good.said, /there is no card.json/);
+  for (const name of ["card.jpg", "card-cases.jpg"]) assert.deepEqual([...readFileSync(join(folder, name)).subarray(0, 2)], [0xff, 0xd8]);
+  assert.deepEqual(good.said.match(/^- .*/gm).map((line) => line.slice(0, 14)), ["- long title: "]);
+  // the brand and the content beside it are used, and what is only missing in the hard cases isn't said
+  const other = run('<h1 style="color: var(--accent)">{{title}}</h1>{{#guest}}<p>{{guest}}</p>{{/guest}}{{#gest}}x{{/gest}}', { brand: { background: "#101010", accent: "#181818" }, title: "Mine", data: { guest: "Ada" } });
+  assert.match(other.said, /^- card: {{gest}} has no value: a typo/m);
+  assert.match(other.said, /^- card, no photo, only a title: “Mine” is hard to read: its contrast with what is behind it is 1\.\d/m);
+  assert.doesNotMatch(other.said, /guest/);
+  const wrong = run("<span>x</span>");
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.said, /unsupported element: <span>/);
+});
+
 test("a file that isn't there is empty until it is saved", { timeout: 10_000 }, async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "hemog-"));
   const server = spawn(process.execPath, [cli, "preview", join(folder, "new.html"), "--port", "0"]);
@@ -93,9 +117,9 @@ test("anything but preview FILE prints the usage", () => {
   for (const args of [[], ["serve", "a.html"], ["preview"], ["preview", "a.html", "b.html"], ["preview", "a.html", "--nope"]]) {
     const { status, stderr } = run(...args);
     assert.equal(status, 1, args.join(" "));
-    assert.match(stderr, /^Usage: hemog preview/);
+    assert.match(stderr, /^Usage:\n  hemog preview/);
   }
   const help = run("--help");
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /^Usage: hemog preview/);
+  assert.match(help.stdout, /^Usage:\n  hemog preview/);
 });

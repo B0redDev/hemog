@@ -70,6 +70,19 @@ export function namesOf(text: string, { data, items }: Pick<Content, "data" | "i
   return [...found.values()];
 }
 
+/** The data and the items with an image for every name that wants one: `own`, or a sample where there would be one. */
+export function withImages<Image>(text: string, content: Pick<Content, "data" | "items">, own: (name: string) => Image | undefined, sample: Image) {
+  let { data, items } = content;
+  for (const { name, each, kind, value } of namesOf(text, content)) {
+    if (kind !== "image") continue;
+    // the address of an image, as a site has it, is as good as the image here
+    const image = own(each ? `items.${name}` : name) ?? (name === "avatar" || !isNothing(value) ? sample : undefined);
+    if (each) items = items.map((item) => write(item, name, image));
+    else data = write(data, name, image);
+  }
+  return { data, items };
+}
+
 /** The names under which a value can be shown: itself, or the lines inside it. */
 export const leaves = (name: string, value: unknown): string[] => (isObject(value) ? Object.entries(value).flatMap(([key, inner]) => leaves(`${name}.${key}`, inner)) : [name]);
 

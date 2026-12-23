@@ -1,3 +1,5 @@
+import type { Content } from "./data.ts";
+
 // What the cards in the editor show: made up, and drawn here, so that nothing has to be downloaded.
 
 const SAMPLES: [string, number][] = [
@@ -12,10 +14,15 @@ export const DATA = {
   author: "Ada Lovelace",
   excerpt: "Twelve hours, two borders and one very good breakfast: what the slow way to get there is like.",
 };
+export const LONG = "Everything we learned, broke, rebuilt and measured while moving ten years of photo-heavy social cards from a headless browser to a tiny engine that fits inside a worker, and why we would gladly do all of it again next year";
+
 export const LOGO = new TextEncoder().encode(
   '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="64" height="64" fill="#dc1f3a"/><path d="M10 48 26 20l10 15 6-8 12 21z" fill="#0a0a0a"/><rect x="80" y="14" width="120" height="16" fill="#ece9e4"/><rect x="80" y="40" width="80" height="10" fill="#ece9e4"/></svg>',
 );
 export const ITEMS = SAMPLES.map(([title, badge]) => ({ title, badge }));
+
+/** What the cards show until something else is given. */
+export const SAMPLE: Content = { title: "How we made our share images twice as fast", photo: "wide", background: "#0a0a0a", text: "#ece9e4", accent: "#dc1f3a", data: DATA, items: ITEMS };
 
 async function jpegOf(canvas: OffscreenCanvas) {
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });

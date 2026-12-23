@@ -7,7 +7,9 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const USAGE = "Usage: hemog preview <card.html> [--port 4400]";
+const USAGE = `Usage:
+  hemog preview <card.html> [--port 4400]   opens the editor, for a person: it keeps running
+  hemog render <card.html> [card.jpg]       draws the card, and says what is wrong with it`;
 const MAX_FILE = 1 << 20; // the engine takes 64 KB
 const MAX_IMAGE = 32 << 20;
 // the files of a design, named in the JSON beside it
@@ -52,6 +54,45 @@ async function receive(request, response, file, most = MAX_FILE) {
   } catch {
     response.writeHead(500).end();
   }
+}
+
+/**
+ * Draws the template in `file` with the brand and the content of the JSON beside it, or with samples: the card in `out`,
+ * and in another file the same card in difficult cases. Prints what is wrong, and gives how much of it there is.
+ */
+async function render(file, out) {
+  const [{ engine }, { load }, { SHEET, casesOf }] = await Promise.all(["./core.js", "./node.js", "./dist/cases.js"].map((name) => import(name)));
+  const drawing = engine(async () => WebAssembly.compile(await readFile(join(ROOT, "dist/hemog.wasm"))));
+  const { template, brand } = load(file);
+  const beside = `${join(dirname(file), basename(file, extname(file)))}.json`;
+  const json = existsSync(beside) ? await readFile(beside, "utf8") : "";
+  const own = json && JSON.parse(json).photo;
+  const photo = own ? await readFile(resolve(dirname(file), own)) : undefined;
+  const cards = [];
+  const found = new Map(); // what is wrong, and in which cases
+  for (const { name, options } of await casesOf(template, json, brand, photo, drawing.render)) {
+    const { jpeg, complete, warnings } = await drawing.render(template, options, true);
+    cards.push(jpeg);
+    if (!complete) warnings.push("a photo couldn't be read");
+    for (const warning of warnings) {
+      // without its content a name is empty on purpose
+      if (warning.endsWith("has no value") && cards.length > 1) continue;
+      found.set(warning, [...(found.get(warning) ?? []), name]);
+    }
+  }
+  const [card, long, bare, title] = cards;
+  const sheet = `${join(dirname(out), basename(out, extname(out)))}-cases.jpg`;
+  await writeFile(out, card);
+  await writeFile(sheet, (await drawing.render(SHEET, { data: { a: long, b: bare, c: title, d: card } })).jpeg);
+  console.log(`${out}: the card${json ? "" : ", with sample content and hemog's own colors: there is no " + basename(beside)}`);
+  console.log(`${sheet}: with a very long title, without a photo, with only a title, and as small as in a chat`);
+  if (!brand.logo) console.log("The logo is a sample: the brand has none.");
+  for (const [warning, names] of found) {
+    const cut = warning.includes(" is cut") && names.join() === "long title";
+    const help = warning.endsWith("has no value") ? `: a typo, or something to try it with in ${basename(beside)}` : cut ? ". With so many words that is fine, if it is still large" : "";
+    console.log(`- ${names.length === 4 ? "every case" : names.join(", ")}: ${warning}${help}`);
+  }
+  if (!found.size) console.log("Nothing wrong was found. Look at both pictures all the same.");
 }
 
 /** Serves the editor for the template in `file`, saves it, and tells the page when something else does. */
@@ -120,9 +161,20 @@ async function main(args) {
   } catch {
     // an unknown option: the usage says what there is
   }
-  if (parsed?.values.help) return console.log(USAGE);
+  if (parsed?.values.help) {
+    return console.log(`${USAGE}\n\nWhat a template can use: ${join(ROOT, "preview", "index.html")}\nTemplates to start from: ${join(ROOT, "templates")}`);
+  }
   const [command, file, ...rest] = parsed?.positionals ?? [];
   const port = Number(parsed?.values.port);
+  if (command === "render" && file && rest.length < 2) {
+    try {
+      return await render(file, rest[0] ?? `${join(dirname(file), basename(file, extname(file)))}.jpg`);
+    } catch (error) {
+      console.error(`hemog: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+  }
   if (command !== "preview" || !file || rest.length || !(Number.isInteger(port) && port >= 0 && port < 65536)) {
     console.error(USAGE);
     process.exitCode = 1;

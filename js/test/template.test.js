@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { RenderError, render, wall } from "hemog";
 import { load } from "hemog/node";
-import { frame } from "../core.js";
+import { engine, frame } from "../core.js";
 
 const native = fileURLToPath(new URL("../../python/hemog/bin/hemog", import.meta.url));
 
@@ -50,6 +50,81 @@ test("a card says what it could not show, and what would be ignored is refused",
   await assert.rejects(wall("A", [], { brand: { logo: "logo.svg" } }), /brand.logo should be the bytes/);
   await assert.rejects(wall("A", [], { brand: { acent: "#ffffff" } }), /unknown option: brand.acent/);
   await assert.rejects(wall("A", [{ photo: "a.jpg" }]), /the photo of item 0 should be the bytes/);
+});
+
+test("only a review speaks of the design", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  const says = async (html, options) => (await drawing.render(html, options, true)).warnings;
+  const text = (css, words = "Words") => `<p style="${css}">${words}</p>`;
+  assert.deepEqual(await says(text("") + text("") + text("line-height: 0.9; width: 90px", "Three words here")), []);
+  assert.match((await says(text("line-clamp: 1", "word ".repeat(99))))[0], /“word word .*…” is cut/);
+  assert.match((await says(text("position: absolute; right: -40px; top: -20px")))[0], /leaves the card: top, right$/);
+  assert.match((await says(text("") + text("position: absolute; top: 4px; left: 4px", "Other")))[0], /“Other” is over “Words”/);
+  assert.match((await says(text("color: #222222; background: #333333")))[0], /contrast with what is behind it is 1\.3/);
+  assert.match((await says(text("font-size: 20px")))[0], /is 20px/);
+  assert.deepEqual(await says("{{#titel}}<p>x</p>{{/titel}}"), ["{{titel}} has no value"]);
+  const bad = text("color: #222222; background: #333333; line-clamp: 1", "word ".repeat(99));
+  assert.deepEqual((await render(bad)).warnings, []);
+  assert.deepEqual((await render(bad)).jpeg, (await drawing.render(bad, {}, true)).jpeg);
+});
+
+test("a text that can shrink fits its height and its column, and shrinks before it breaks a word", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  const size = async (html, options) => (await drawing.boxes(html, options)).find(({ mark }) => mark === "t");
+  const long = { title: "Everything we got wrong about crossing the country in a fifty-year-old car, and the towns that put us right" };
+  const shrinks = "font-size: 100px; line-height: 1; --min-font-size: 30px";
+  const alone = await size(`<h1 data-at="t" style="${shrinks}; width: 500px; height: 300px">{{title}}</h1>`, long);
+  assert.ok(alone.size < 60 && alone.size >= 30 && alone.height === 300, JSON.stringify(alone));
+  // in a column as tall as the card, it leaves room for the others, with no height of its own
+  const column = (css) => `<style>body { display: flex; flex-direction: column; padding: 60px } h1 { width: 560px; ${css} }</style><p>Above</p><h1 data-at="t">{{title}}</h1><p data-at="b">Below</p>`;
+  const [text, below] = await drawing.boxes(column(shrinks), long);
+  assert.ok(text.size < 100 && below.y + below.height <= 570, JSON.stringify([text, below]));
+  // it is as large as it can be: two pixels more and it would be cut
+  const larger = shrinks.replace("100px", `${text.size + 2}px`).replace("30px", `${text.size + 2}px`);
+  assert.deepEqual((await drawing.render(column(shrinks), long, true)).warnings, []);
+  assert.match((await drawing.render(column(larger), long, true)).warnings.join(), /is cut/);
+  assert.equal((await size(column(shrinks), { title: "Short" })).size, 100);
+  // too long even at its smallest, it is cut where it ends
+  const much = await drawing.boxes(column(shrinks), { title: "word ".repeat(400) });
+  assert.ok(much[0].size === 30 && much[1].y + much[1].height <= 571, JSON.stringify(much));
+  // the title may be deeper, in a row, or in a box placed by its bottom
+  for (const css of ["", "display: flex; align-items: center", "position: relative"]) {
+    const deep = await drawing.boxes(`<body style="${css}"><div style="${css.includes("relative") ? "position: absolute; bottom: 40px; left: 40px; " : ""}width: 600px; ${css ? "" : "height: 600px; display: flex; flex-direction: column"}" data-at="a"><div><p>Above</p><h1 data-at="t" style="${shrinks}">{{title}} {{title}}</h1></div><p data-at="b">Below</p></div></body>`, long);
+    const [box, title, last] = deep;
+    assert.ok(title.size < 100 && box.y >= 0 && last.y + last.height <= 630, `${css}: ${JSON.stringify(deep)}`);
+    if (!css) assert.ok(Math.abs(last.y - title.y - title.height) < 1, `a gap under the title: ${JSON.stringify(deep)}`);
+  }
+  // boxes in boxes that can't get any smaller take no longer
+  const start = performance.now();
+  await drawing.boxes(`${"<div>".repeat(40)}<h1 style="${shrinks}">{{title}}</h1><div style="height: 900px"></div>${"</div>".repeat(40)}`, long);
+  assert.ok(performance.now() - start < 2000);
+  // one long word, beside a photo that it would push away
+  const word = '<style>body { display: flex } .a { flex: 1 } .b { width: 500px; height: 630px; background: #ffffff }</style><div class="a"><h1 data-at="t" style="font-size: 120px; --min-font-size: 40px">Donaudampfschifffahrt</h1></div><div class="b" data-at="b"></div>';
+  const [one, photo] = await drawing.boxes(word);
+  assert.ok(one.size < 80 && one.height < 100 && photo.x === 700 && photo.width === 500, JSON.stringify([one, photo]));
+  // without the smallest size, nothing changes
+  assert.equal((await size('<h1 data-at="t" style="font-size: 100px; height: 90px; width: 300px">Two words</h1>')).size, 100);
+});
+
+test("a review looks at the logo, and at images that were pushed away", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  const logo = (inner) => ({ brand: { logo: new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64">${inner}</svg>`) } });
+  const says = async (html, options) => (await drawing.render(html, options, true)).warnings;
+  assert.match((await says("<p>x</p>", logo('<path stroke-dasharray="4 4" d="M0 0h9"/><mask/>')))[0], /the logo has <mask>, stroke-dasharray, which isn't drawn/);
+  assert.deepEqual(await says("<p>x</p>", logo('<path stroke-dasharray="none" d="M0 0h9"/>')), []);
+  const photo = (await wall("A", [])).jpeg;
+  const pushed = (css) => `<style>body { display: flex } p { width: 900px } img { width: 600px; height: 630px; ${css} }</style><p>x</p><img src="{{cover}}">`;
+  assert.deepEqual(await says(pushed(""), { items: [{ photo }] }), ["an image leaves the card: right"]);
+  assert.deepEqual(await says(pushed("position: absolute; left: 900px"), { items: [{ photo }] }), []);
+});
+
+test("what the engine understands is what the guides say", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const apply = read("../../engine/css.blood").match(/priv fn apply[^]*?\n}\n/)[0];
+  const names = new Set([...apply.matchAll(/^ {8}("[^=]*?")(?: if .*?)? =>/gm)].filter(({ 0: line, index }) => !apply.slice(index + line.length).startsWith(" fail")).flatMap(([, all]) => all.match(/[\w-]{3,}/g)));
+  assert.ok(names.size > 25);
+  const said = { guide: read("../preview/index.html"), editor: read("../editor/model.ts"), README: read("../../README.md") };
+  for (const name of names) for (const [where, text] of Object.entries(said)) assert.match(text, new RegExp(`(?<![\\w-])${name}(?![\\w-])`), `${name} isn't in the ${where}`);
 });
 
 test("a design is loaded with the brand saved beside it", (t) => {

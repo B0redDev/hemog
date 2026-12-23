@@ -148,8 +148,7 @@ function Text() {
     <Section title="Text">
       <Range label="Size" name="font-size" min={12} max={160} here={state.places.find(({ mark }) => +mark === state.chosen)?.size} />
       <Choice label="Lines at most" options={[["Any", { "line-clamp": null }, !clamp], ...["1", "2", "3", "4"].map((n): Option => [n, { "line-clamp": n }, clamp === n])]} />
-      {/* only what has a limit of lines needs to shrink */}
-      {clamp && <Range label="Shrinks down to" name="--min-font-size" min={12} max={160} start={size} empty="never" />}
+      <Range label="Shrinks down to" name="--min-font-size" min={12} max={160} start={size} empty="never" />
       <Range label="Line spacing" name="line-height" min={0.9} max={1.8} step={0.05} unit="" />
       <Color label="Color" name="color" />
       <Choice label="Weight" options={[["Regular", { "font-weight": "400" }, !heavy], ["Bold", { "font-weight": "700" }, heavy]]} />

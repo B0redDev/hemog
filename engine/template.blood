@@ -93,7 +93,7 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
         if parts.len() < FIXED { fail BadInput { reason: "a template's frame needs two more fonts" } }
         if !template.contains("<") { fail BadInput { reason: "a template is HTML, such as <h1>{{title}}</h1>, and this has no tags: is it a path?" } }
         let card = parse(json, parts.view_of()[FIXED..])?
-        expand_noting(template, c.field("data")?.raw()?, basics(card, json, input, parts)?, mut missing)?
+        expand_noting(template, c.field("data")?.raw()?, basics(card, json, input, parts)?, mut missing, c.get_field("review")? is .Some(_))?
     } catch {
         std.json.Bad { at, .. } => fail BadInput { reason: "bad card JSON at byte $at" }
         BadInput { reason } => fail BadInput { reason }
@@ -331,12 +331,25 @@ priv fn fill_path(mut sheet: Sheet, path: svg.PathBuf, color: u32, mask: view Ve
     stamp(mut sheet.canvas.pixels, (0, 0, W, H), through) { _, _ => color }
 }
 
+/// Whether a node, or one it is in, has a place of its own.
+priv fn Scene.is_placed(s: view Scene, i: u64) -> bool {
+    let at = i
+    loop {
+        if s.styles[at].absolute { return true }
+        if at == 0 { return false }
+        at = s.doc.nodes[at].parent
+    }
+}
+
 /// Paints the card. `pictures` are those of `Scene.picture`, `wall` the tilted layer, and `whole` whether all its
 /// photos could be read.
 pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image.Image>>, move wall: Vec<u8>, whole: bool) -> Drawn fails { BadInput } {
     let complete = s.complete && whole
     let sheet = Sheet.new(W, H, ground(s.card.background, input[s.parts[4].from..s.parts[4].to])?)
     let next: u64 = 0
+    let review = Review.new()
+    let mark = input[s.parts[3].from..s.parts[3].to]
+    if s.card.review && is_svg(mark) { review.logo(mark) }
     // each box that clips has a mask; 0 is no mask
     let masks: Vec<Vec<u8>> = [[]]
     let inside: Vec<u64> = Vec.filled(s.spots.len(), 0)
@@ -361,6 +374,7 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
             let mask = if own.len() > 0 { own } else { masks[within].clone() }
             if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask, style.dither) }
             if pictured {
+                if s.card.review && !s.is_placed(i) { review.picture(x, y, w, h) }
                 if pictures[next] is .Some(photo) {
                     let (left, top) = (x.to_i64(), y.to_i64())
                     let wide = photo.w.to_i64()
@@ -391,6 +405,7 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
         }
         if spot.lines.len() == 0 { continue }
         let faces = s.fonts.of(style)
+        let placed: Vec<(f64, f64, f64)> = []
         let leading = spot.size * style.line_height
         let (up, down) = faces.extent(spot.size)
         let path = svg.path_buf_new(256)
@@ -398,15 +413,19 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
             let (off, _) = spread(style.text_align, spot.w - faces.width(spot.lines[k], spot.size), 1)
             let baseline = (spot.y + leading * k.to_f64() + (leading - up - down) / 2.0 + up).round()
             let at = spot.x + off
+            placed.push((at, baseline, faces.width(spot.lines[k], spot.size)))
             for c in spot.lines[k].chars() {
                 faces.outline(c, at, baseline, spot.size, mut path)
                 at += faces.advance(c, spot.size)
             }
         }
+        if s.card.review { review.text(i, s.doc.nodes[i].text, spot, placed, faces.caps(spot.size), style.color, sheet.canvas.pixels) }
         fill_path(mut sheet, path, style.color, masks[within])
     }
+    let notes = s.notes.clone()
+    for note in review.notes { notes.push(note.clone()) }
     try {
         let canvas = image.Image { w: W.to_u32(), h: H.to_u32(), pixels: move sheet.canvas.pixels }
-        Drawn { jpeg: image.jpeg_encode_420(canvas, s.card.quality)?, complete, notes: s.notes.clone() }
+        Drawn { jpeg: image.jpeg_encode_420(canvas, s.card.quality)?, complete, notes: move notes }
     } catch { _ => fail BadInput { reason: "could not encode the card" } }
 }

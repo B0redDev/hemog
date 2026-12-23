@@ -115,8 +115,13 @@ priv fn section_end(template: str, from: u64, name: str) -> u64 fails { BadInput
     }
 }
 
-/// `missing` collects the names that nothing has, once each.
-priv fn fill(template: str, json: [u8], mut missing: Vec<str>) -> str fails { BadInput, std.json.Bad } {
+priv fn note(mut missing: Vec<str>, tag: str) {
+    for name in missing { if name == tag { return } }
+    missing.push(tag.clone())
+}
+
+/// `missing` collects the names that nothing has, once each; those that only guard a section when `every`.
+priv fn fill(template: str, json: [u8], mut missing: Vec<str>, every: bool) -> str fails { BadInput, std.json.Bad } {
     let whole = Part { from: 0, to: json.len() }
     let .Some(base) = step(json, whole, "0")? else { return "" }
     let .Some(data) = step(json, whole, "1")? else { return "" }
@@ -157,7 +162,9 @@ priv fn fill(template: str, json: [u8], mut missing: Vec<str>) -> str fails { Ba
         }
         if tag.starts_with("#") || tag.starts_with("^") {
             let name = tag[1..].trim()
-            let rest = elements(json, lookup(json, scopes, name)?)?
+            let value = lookup(json, scopes, name)?
+            if every && value is .None { note(mut missing, name) }
+            let rest = elements(json, value)?
             let inverted = tag.starts_with("^")
             if (rest.len() == 0) != inverted {
                 at = section_end(template, at, name)?
@@ -174,9 +181,7 @@ priv fn fill(template: str, json: [u8], mut missing: Vec<str>) -> str fails { Ba
             continue
         }
         if lookup(json, scopes, tag)? is .Some(value) { out.push(escaped(as_text(json, value, tag)?)) } else {
-            let known = false
-            for name in missing { known = known || name == tag }
-            if !known { missing.push(tag.clone()) }
+            note(mut missing, tag)
         }
     }
     if open_sections.len() > 0 {
@@ -189,17 +194,17 @@ priv fn fill(template: str, json: [u8], mut missing: Vec<str>) -> str fails { Ba
 /// Fills the placeholders of a template, from `data` or else from `base`, both JSON objects.
 pub fn expand(template: str, data: [u8], base: [u8]) -> str fails { BadInput } {
     let missing: Vec<str> = []
-    expand_noting(template, data, base, mut missing)?
+    expand_noting(template, data, base, mut missing, false)?
 }
 
-priv fn expand_noting(template: str, data: [u8], base: [u8], mut missing: Vec<str>) -> str fails { BadInput } {
+priv fn expand_noting(template: str, data: [u8], base: [u8], mut missing: Vec<str>, every: bool) -> str fails { BadInput } {
     let json: Vec<u8> = Vec.with_capacity(data.len() + base.len() + 3)
     json.push('[')
     json.push_bytes(base)
     json.push(',')
     json.push_bytes(data)
     json.push(']')
-    try { fill(template, json, mut missing)? } catch {
+    try { fill(template, json, mut missing, every)? } catch {
         BadInput { reason } => fail BadInput { reason }
         std.json.Bad { .. } => fail BadInput { reason: "the data of the template is not valid JSON" }
     }
@@ -374,7 +379,10 @@ pub fn parse_html(html: str) -> Doc fails { BadInput } {
         let closing = html.matches_at(at, "</")
         let from = if closing { at + 2 } else { at + 1 }
         let stop = name_end(d, from)
-        if stop == from { fail BadInput { reason: "a < that starts no element: write &lt;" } }
+        if stop == from {
+            if html.matches_at(at, "<!") { fail BadInput { reason: "a template has no <!doctype>: it starts with its <style> or its first element" } }
+            fail BadInput { reason: "a < that starts no element: write &lt;" }
+        }
         let tag = std.text.lower(html[from..stop])
         if closing {
             let close = std.bytes.find_byte(d, stop, end, '>')

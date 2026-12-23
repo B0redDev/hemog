@@ -21,6 +21,8 @@ pub struct Card {
     pub text: u32
     pub accent: u32
     pub items: Vec<Item>
+    /// Whether to look for mistakes in the design too.
+    pub review: bool
 }
 
 /// `notes` say what a card could not show, a line each: it is drawn all the same.
@@ -78,6 +80,7 @@ priv fn parse(json: [u8], photos: [Part]) -> Card fails { BadInput } {
             text: color(c.str_or("text", "#f5f5f5")?)?,
             accent: color(c.str_or("accent", "#d90429")?)?,
             items: move items,
+            review: if c.get_field("review")? is .Some(on) { on.as_bool()? } else { false },
         }
     } catch {
         std.json.Bad { at, .. } => fail BadInput { reason: "bad card JSON at byte $at" }

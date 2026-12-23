@@ -2,7 +2,8 @@
 import { drawAll, drawOne } from "./drawing.ts";
 import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, within } from "./model.ts";
 import { FILES, fromJson } from "./design.ts";
-import { SAMPLE, boxes, design, files, fresh, own, recall, state, unsaved, update } from "./store.ts";
+import { SAMPLE } from "./samples.ts";
+import { boxes, design, files, fresh, own, recall, state, unsaved, update } from "./store.ts";
 
 /** ?live: the template is a file that `hemog preview` serves and saves. */
 export const live = new URLSearchParams(location.search).has("live");

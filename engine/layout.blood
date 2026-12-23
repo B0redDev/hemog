@@ -11,6 +11,10 @@ priv struct Page {
     /// The last width each node was measured at, and its height there: nested boxes ask again and again.
     heights: Vec<(f64, f64)>
     spots: Vec<Spot>
+    /// The height a text has to fit in, when it can shrink. 0 is as much as it wants.
+    rooms: Vec<f64>
+    /// How many boxes were squeezed: one in another settles twice, so there is an end to it.
+    squeezes: u64
     /// The children of each node that take up room in it: not the absolute ones, nor the wall.
     flow: Vec<Vec<u64>>
 }
@@ -20,13 +24,13 @@ pub struct Fonts { pub regular: Faces, pub bold: Faces }
 
 pub fn Fonts.of(f: view Fonts, s: Style) -> view Faces { if s.bold { f.bold } else { f.regular } }
 
-priv fn fitted(text: str, s: Style, faces: view Faces, width: f64) -> Fitted {
+priv fn fitted(text: str, s: Style, faces: view Faces, width: f64, room: f64) -> Fitted {
     // the width often comes from this very text, summed in another order
     let max = width + 0.01
     let size = s.font_size.to_i64()
+    if s.min_font_size > 0.0 { return fit_box(text, faces, max, size, std.num.min<i64>(s.min_font_size.to_i64(), size), s.max_lines, room, s.line_height) }
     if s.max_lines == 0 { return Fitted { lines: wrap(text, faces, s.font_size, max), size } }
-    let least = if s.min_font_size > 0.0 { s.min_font_size.to_i64() } else { size }
-    fit(text, faces, max, size, least, s.max_lines)
+    fit(text, faces, max, size, size, s.max_lines)
 }
 
 /// An image's size, when CSS gives one side or none.
@@ -49,7 +53,9 @@ priv fn wanted(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
     if node.tag.is_empty() {
         let faces = fonts.of(s)
         let longest: f64 = 0.0
-        for word in node.text.split(" ") { longest = std.f64.max(longest, faces.width(word, s.font_size)) }
+        // a text that can shrink does it before its words push the others away
+        let size = if s.min_font_size > 0.0 { std.f64.min(s.min_font_size, s.font_size) } else { s.font_size }
+        for word in node.text.split(" ") { longest = std.f64.max(longest, faces.width(word, size)) }
         return (longest, faces.width(node.text, s.font_size))
     }
     if s.width is .Px(w) { return (w, w) }
@@ -169,7 +175,7 @@ priv fn height_at(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>
     let node = doc.nodes[i]
     let kids = p.flow[i].clone()
     let h = if node.tag.is_empty() {
-        let t = fitted(node.text, s, fonts.of(s), w)
+        let t = fitted(node.text, s, fonts.of(s), w, p.rooms[i])
         t.lines.len().to_f64() * t.size.to_f64() * s.line_height
     } else if node.tag == "img" {
         let natural = images[i]
@@ -242,12 +248,38 @@ priv fn float(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fo
         }
     }
     let h = if set is .Some(v) { v } else { height_at(doc, styles, images, fonts, mut p, i, w) }
+    if set is .None && yields(doc, styles, p.flow, i) {
+        // up to the edge of the card: the box it is placed in may be small on purpose
+        let most = if s.inset[2] is .Px(v) { ay + ah - v } else { H.to_f64() - ay - held(s.inset[0], .Auto, 0.0, y - ay) }
+        let room = std.f64.max(0.0, most - along(s.margin))
+        if h > room + 0.5 { h = squeezed(doc, styles, images, fonts, mut p, i, w, room) }
+    }
     let left = held(s.inset[3], s.inset[1], roomy, x - ax)
     let top = held(s.inset[0], s.inset[2], tall, y - ay)
     // measured from the far edge, the near one is a size further back
     let back = if s.inset[3] is .Auto && s.inset[1] is .Px(_) { w } else { 0.0 }
     let rise = if s.inset[0] is .Auto && s.inset[2] is .Px(_) { h } else { 0.0 }
     settle(doc, styles, images, fonts, mut p, i, (ax + left - back + s.margin[3], ay + top - rise + s.margin[0], w, h))
+}
+
+/// Whether a node as tall as what is in it can be less tall, because a text in it can shrink.
+priv fn yields(doc: view Doc, styles: view Vec<Style>, flow: view Vec<Vec<u64>>, i: u64) -> bool {
+    let s = styles[i]
+    if !(s.height is .Auto) { return false }
+    for c in flow[i] {
+        if doc.nodes[c].tag.is_empty() { if s.min_font_size > 0.0 { return true } } else if yields(doc, styles, flow, c) { return true }
+    }
+    false
+}
+
+/// The height of a node whose texts shrink until it is no taller than `room`.
+priv fn squeezed(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fonts: view Fonts, mut p: Page, i: u64, w: f64, room: f64) -> f64 {
+    if p.squeezes == 200 { return room }
+    p.squeezes += 1
+    settle(doc, styles, images, fonts, mut p, i, (0.0, 0.0, w, room))
+    // the texts keep the room they were given: what was measured without it is no longer true
+    for k in i..p.heights.len() { p.heights[k] = (-1.0, 0.0) }
+    std.f64.min(room, height_at(doc, styles, images, fonts, mut p, i, w))
 }
 
 /// How far `position: relative` moves a node.
@@ -262,7 +294,7 @@ priv fn settle(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
     let node = doc.nodes[i]
     let spot = Spot { x, y, w, h }
     if node.tag.is_empty() {
-        let t = fitted(node.text, s, fonts.of(s), w)
+        let t = fitted(node.text, s, fonts.of(s), w, p.rooms[i])
         spot.size = t.size.to_f64()
         spot.lines = t.lines.clone()
     }
@@ -285,10 +317,47 @@ priv fn settle(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
             .Auto => height_at(doc, styles, images, fonts, mut p, c, widths[k]),
         })
     }
+    // a text that can shrink fits the box it is in
+    if s.min_font_size > 0.0 {
+        for k in 0..n {
+            if !doc.nodes[kids[k]].tag.is_empty() || heights[k] <= tall + 0.5 || tall <= 0.0 { continue }
+            p.rooms[kids[k]] = tall
+            heights[k] = tall
+        }
+    }
+    if row && tall > 0.0 {
+        for k in 0..n {
+            let most = tall - along(styles[kids[k]].margin)
+            if heights[k] > most + 0.5 && yields(doc, styles, p.flow, kids[k]) { heights[k] = squeezed(doc, styles, images, fonts, mut p, kids[k], widths[k], most) }
+        }
+    }
     let free = (if row { inner } else { tall }) - gaps(s, n)
     for k in 0..n {
         let m = styles[kids[k]].margin
         free -= if row { widths[k] + across(m) } else { heights[k] + along(m) }
+    }
+    // and gives way when what is in a column with it needs the height
+    for k in 0..n {
+        if row || free > 0.0 - 0.5 { break }
+        let c = kids[k]
+        let own = styles[c]
+        if !(tall > 0.0) || !yields(doc, styles, p.flow, c) { continue }
+        let words = p.flow[c][0]
+        if p.flow[c].len() != 1 || !doc.nodes[words].tag.is_empty() {
+            // the text is deeper: it finds its size in what there is, and the box is as tall as that takes
+            let height = squeezed(doc, styles, images, fonts, mut p, c, widths[k], std.f64.max(0.0, heights[k] + free))
+            free += heights[k] - height
+            heights[k] = height
+            continue
+        }
+        let around = along(own.padding)
+        let room = std.f64.max(own.min_font_size * own.line_height, heights[k] - around + free)
+        let t = fitted(doc.nodes[words].text, own, fonts.of(own), widths[k] - across(own.padding), room)
+        let height = t.lines.len().to_f64() * t.size.to_f64() * own.line_height + around
+        if height < heights[k] {
+            free += heights[k] - height
+            heights[k] = height
+        }
     }
     if s.flex && s.column && free > 0.0 {
         let grow = [if styles[c].height is .Auto { styles[c].grow } else { 0.0 } for c in kids]
@@ -342,7 +411,7 @@ pub fn arrange(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
         let i = n - back
         widths[i] = wanted(doc, styles, images, fonts, flow, i, widths)
     }
-    let p = Page { widths: move widths, heights: Vec.filled(n, (-1.0, 0.0)), spots: [Spot {} for _ in 0..n], flow: move flow }
+    let p = Page { widths: move widths, heights: Vec.filled(n, (-1.0, 0.0)), spots: [Spot {} for _ in 0..n], rooms: Vec.filled(n, 0.0), squeezes: 0, flow: move flow }
     settle(doc, styles, images, fonts, mut p, 0, (0.0, 0.0, W.to_f64(), H.to_f64()))
     move p.spots
 }

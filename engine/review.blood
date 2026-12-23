@@ -1,0 +1,127 @@
+namespace hemog
+
+// What is wrong with a drawn text that nobody would call an error: it is cut, it leaves the card, it covers another,
+// or it can hardly be read. Only for whoever is designing: a site draws its cards without asking.
+
+const LEAST_CONTRAST: f64 = 3.0 // what WCAG asks of large text
+const LEAST_SIZE: f64 = 24.0 // 6 pixels where a chat shows the card 300 wide
+const MAX_FINDINGS: u64 = 12
+
+/// A line of text as it was painted: from its capitals to its baseline.
+priv struct Line { node: u64, x: f64, y: f64, w: f64, h: f64 }
+
+pub struct Review {
+    priv lines: Vec<Line>
+    priv names: Vec<str>
+    pub notes: Vec<str>
+}
+
+pub fn Review.new() -> Review { Review { lines: [], names: [], notes: [] } }
+
+priv fn Review.say(mut r: Review, note: str) { if r.notes.len() < MAX_FINDINGS { r.notes.push(note.clone()) } }
+
+/// The start of a text, to tell it from the others.
+priv fn quoted(text: str) -> str {
+    if text.char_count() <= 28 { return "“$text”" }
+    let start = ""
+    for c in text.chars() {
+        if start.char_count() == 26 { break }
+        start.push_char(c)
+    }
+    "“${start.trim()}…”"
+}
+
+/// From 0, black, to 1, white, as the eye sees it.
+priv fn luminance(c: u32) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..3u32 {
+        let v = ((c >> (i * 8)) & 255).to_f64() / 255.0
+        let linear = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).pow(2.4) }
+        sum += linear * (if i == 0 { 0.2126 } else if i == 1 { 0.7152 } else { 0.0722 })
+    }
+    sum
+}
+
+/// The contrast of a color with what is behind a line, at the quarter of it where it is lowest.
+priv fn contrast(pixels: [u8], line: Line, color: u32) -> f64 {
+    let own = luminance(color)
+    let found: Vec<f64> = []
+    let (left, top, right, bottom) = visible(line.x, line.y, line.w, line.h)
+    let y = top
+    while y < bottom {
+        let x = left
+        while x < right {
+            let under = luminance(std.bytes.load_u32_le(pixels, (y * W + x) * 4))
+            found.push((std.f64.max(own, under) + 0.05) / (std.f64.min(own, under) + 0.05))
+            x += 5
+        }
+        y += 3
+    }
+    if found.len() == 0 { return 21.0 }
+    found.sort()
+    found[found.len() / 4]
+}
+
+priv fn Review.leaves(mut r: Review, name: str, over: (bool, bool, bool, bool)) {
+    let sides: Vec<str> = []
+    if over.0 { sides.push("left") }
+    if over.1 { sides.push("top") }
+    if over.2 { sides.push("right") }
+    if over.3 { sides.push("bottom") }
+    if sides.len() > 0 { r.say("$name leaves the card: ${std.text.join(sides, ", ")}") }
+}
+
+/// Looks at an image that nobody placed by hand: past the edge, it was pushed there.
+pub fn Review.picture(mut r: Review, x: f64, y: f64, w: f64, h: f64) {
+    r.leaves("an image", (x < -2.0, y < -2.0, x + w > W.to_f64() + 2.0, y + h > H.to_f64() + 2.0))
+}
+
+/// Looks for what an SVG logo has that isn't drawn.
+pub fn Review.logo(mut r: Review, file: [u8]) {
+    let lost: Vec<str> = []
+    for name in ["<text", "<style", "<image", "<pattern", "<radialGradient", "<mask", "<clipPath", "<filter"] {
+        if std.bytes.find(file, 0, file.len(), std.bytes.of_str(name)) < file.len() { lost.push("$name>") }
+    }
+    let at = std.bytes.find(file, 0, file.len(), b"stroke-dasharray")
+    // some programs write it on every line, to say that there is none
+    let none = std.bytes.find(file, 0, file.len(), b"stroke-dasharray:none") + std.bytes.find(file, 0, file.len(), b"stroke-dasharray=\"none")
+    if at < file.len() && none == file.len() * 2 { lost.push("stroke-dasharray") }
+    if lost.len() > 0 { r.say("the logo has ${std.text.join(lost, ", ")}, which isn't drawn: if it shows, give the cards a copy of the logo made of plain shapes") }
+}
+
+/// Looks at a text before it is painted. `lines` are where each of its lines goes: left, baseline and width.
+pub fn Review.text(mut r: Review, node: u64, text: str, spot: view Spot, lines: view Vec<(f64, f64, f64)>, caps: f64, color: u32, pixels: [u8]) {
+    let name = quoted(text)
+    if spot.lines[spot.lines.len() - 1].ends_with("…") && !text.ends_with("…") { r.say("$name is cut: it has more words than its lines can hold") }
+    if spot.size < LEAST_SIZE { r.say("$name is ${spot.size.to_i64()}px: too small where cards are shown small") }
+    let lowest: f64 = 21.0
+    let (left, top, right, bottom) = (false, false, false, false)
+    for k in 0..lines.len() {
+        let at = lines[k]
+        let line = Line { node, x: at.0, y: at.1 - caps, w: at.2, h: caps }
+        left = left || line.x < -2.0
+        top = top || line.y < -2.0
+        right = right || line.x + line.w > W.to_f64() + 2.0
+        bottom = bottom || at.1 > H.to_f64() + 2.0
+        lowest = std.f64.min(lowest, contrast(pixels, line, color))
+        for i in 0..r.lines.len() {
+            let other = r.lines[i]
+            if other.node == node { continue }
+            let wide = std.f64.min(line.x + line.w, other.x + other.w) - std.f64.max(line.x, other.x)
+            let tall = std.f64.min(line.y + line.h, other.y + other.h) - std.f64.max(line.y, other.y)
+            if wide > 2.0 && tall > 2.0 {
+                let note = "$name is over ${r.names[i]}"
+                let known = false
+                for said in r.notes { known = known || said == note }
+                if !known { r.say(note) }
+            }
+        }
+        r.lines.push(line)
+        r.names.push(name.clone())
+    }
+    r.leaves(name, (left, top, right, bottom))
+    if lowest < LEAST_CONTRAST {
+        let tenths = (lowest * 10.0).round().to_i64()
+        r.say("$name is hard to read: its contrast with what is behind it is ${tenths / 10}.${tenths % 10}, and should be at least 3")
+    }
+}

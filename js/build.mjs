@@ -9,10 +9,10 @@ import { build } from "rolldown";
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 mkdirSync(path("dist"), { recursive: true });
 await build({
-  input: { editor: path("editor/main.tsx"), "editor-worker": path("editor/worker.ts") },
+  input: { editor: path("editor/main.tsx"), "editor-worker": path("editor/worker.ts"), cases: path("editor/cases.ts") },
   external: /\/core\.js$/, // served beside it
   tsconfig: path("editor/tsconfig.json"),
-  output: { dir: path("dist"), minify: true, postBanner: "/* Includes Preact, MIT: preact-LICENSE.txt */" },
+  output: { dir: path("dist"), minify: true, chunkFileNames: "editor-[name].js", postBanner: "/* Includes Preact, MIT: preact-LICENSE.txt */" },
 });
 copyFileSync(path("node_modules/preact/LICENSE"), path("dist/preact-LICENSE.txt"));
 

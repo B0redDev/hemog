@@ -16,7 +16,7 @@ const compiled = (async () => {
   return WebAssembly.compile(await response.arrayBuffer());
 })();
 interface Engine {
-  render(template: string, options: RenderOptions): Promise<Card>;
+  render(template: string, options: RenderOptions, review: boolean): Promise<Card>;
   boxes(template: string, options: RenderOptions): Promise<Place[]>;
 }
 const { boxes, render } = engine(() => compiled) as unknown as Engine;
@@ -29,7 +29,7 @@ addEventListener("message", async ({ data: { template, marked, options } }: Mess
   try {
     await compiled;
     const from = performance.now();
-    const { jpeg, complete, warnings } = await render(template, options);
+    const { jpeg, complete, warnings } = await render(template, options, Boolean(marked));
     const ms = performance.now() - from;
     answer({ jpeg, complete, warnings, ms, places: marked ? await boxes(marked, options) : undefined }, [jpeg.buffer]);
   } catch (error) {

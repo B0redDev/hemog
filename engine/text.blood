@@ -67,15 +67,39 @@ pub fn fit(value: str, faces: view Faces, max: f64, size: i64, minimum: i64, max
         current -= 2
         lines = wrap(value, faces, current.to_f64(), max)
     }
-    if lines.len() > max_lines {
-        lines.truncate(max_lines)
-        let px = current.to_f64()
-        let last = lines[max_lines - 1].clone()
-        while !last.is_empty() && faces.width(last, px) + faces.advance(0x2026, px) > max {
-            last = last[0..last.floor_char_boundary(last.len() - 1)].trim()
-        }
-        last.push("…")
-        lines[max_lines - 1] = move last
+    cut(mut lines, faces, current.to_f64(), max, max_lines)
+    Fitted { lines: move lines, size: current }
+}
+
+/// Leaves `most` lines, the last one with an ellipsis when there were more.
+priv fn cut(mut lines: Vec<str>, faces: view Faces, px: f64, max: f64, most: u64) {
+    if lines.len() <= most { return }
+    lines.truncate(most)
+    let last = lines[most - 1].clone()
+    while !last.is_empty() && faces.width(last, px) + faces.advance(0x2026, px) > max {
+        last = last[0..last.floor_char_boundary(last.len() - 1)].trim()
     }
+    last.push("…")
+    lines[most - 1] = move last
+}
+
+/// Shrinks `value` from `size` to `minimum` until it fits in `most` lines and in the height `room`, without breaking a
+/// word, and then cuts it. A line is `leading` times its size tall. 0 lines, or no room, is no limit.
+pub fn fit_box(value: str, faces: view Faces, max: f64, size: i64, minimum: i64, most: u64, room: f64, leading: f64) -> Fitted {
+    let longest: f64 = 0.0
+    for word in value.split(" ") { longest = std.f64.max(longest, faces.width(word, 1000.0) / 1000.0) }
+    let current = size
+    let lines = wrap(value, faces, size.to_f64(), max)
+    loop {
+        let px = current.to_f64()
+        let tall = lines.len().to_f64() * px * leading
+        let fits = (most == 0 || lines.len() <= most) && (room <= 0.0 || tall <= room + 0.5) && longest * px <= max
+        if fits || current - 2 < minimum { break }
+        current -= 2
+        lines = wrap(value, faces, current.to_f64(), max)
+    }
+    let limit = if most == 0 { lines.len() } else { most }
+    if room > 0.0 { limit = std.num.min<u64>(limit, std.f64.max(1.0, ((room + 0.5) / (current.to_f64() * leading)).floor()).to_u64()) }
+    if limit > 0 { cut(mut lines, faces, current.to_f64(), max, limit) }
     Fitted { lines: move lines, size: current }
 }

@@ -5,7 +5,8 @@ import { type Content, type Kind, type Name, asJson, fromJson, namesOf, write } 
 import { drawAll } from "./drawing.ts";
 import { pieceOf } from "./model.ts";
 import type { File as Piece } from "./design.ts";
-import { SAMPLE, files, fresh, images, own, remember, state, update } from "./store.ts";
+import { SAMPLE } from "./samples.ts";
+import { files, fresh, images, own, remember, state, update } from "./store.ts";
 
 function put(content: Partial<Content>) {
   update({ content: { ...state.content, ...content } });

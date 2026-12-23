@@ -1,14 +1,9 @@
 // What the editor is showing, and how it is told that something changed.
 import type { Brand, RenderOptions } from "../index.d.ts";
-import { type Content, isNothing, namesOf, write } from "./data.ts";
+import { type Content, withImages } from "./data.ts";
 import { type File, type Files, toJson } from "./design.ts";
 import { type Boxes, CARD, type Model, type Place, parse } from "./model.ts";
-import { DATA, ITEMS, LOGO, samples } from "./samples.ts";
-
-const LONG = "Everything we learned, broke, rebuilt and measured while moving ten years of photo-heavy social cards from a headless browser to a tiny engine that fits inside a worker, and why we would gladly do all of it again next year";
-
-/** What the cards show until something else is given. */
-export const SAMPLE: Content = { title: "How we made our share images twice as fast", photo: "wide", background: "#0a0a0a", text: "#ece9e4", accent: "#dc1f3a", data: DATA, items: ITEMS };
+import { LOGO, LONG, SAMPLE, samples } from "./samples.ts";
 
 interface State {
   model: Model;
@@ -92,14 +87,7 @@ export function full() {
   const { content, model } = state;
   const { wide, tall, own: mine } = { wide: sample.photos[0], tall: sample.tall, own: own.photo };
   const first = { wide, tall, own: mine }[content.photo];
-  let { data, items } = content;
-  for (const { name, each, kind, value } of namesOf(model.text, content)) {
-    if (kind !== "image") continue;
-    // the address of an image, as a site has it, is as good as the image here
-    const image = images[each ? `items.${name}` : name] ?? (name === "avatar" || !isNothing(value) ? sample.avatar : undefined);
-    if (each) items = items.map((item) => write(item, name, image));
-    else data = write(data, name, image);
-  }
+  const { data, items } = withImages(model.text, content, (name) => images[name], sample.avatar);
   return { title: content.title, items: items.map((item, i) => ({ ...item, photo: i ? sample.photos[i % sample.photos.length] : first })), data, brand: brand() };
 }
 

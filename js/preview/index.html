@@ -25,7 +25,7 @@
     <li>Text: <code>font-size</code> (px), <code>font-weight</code> (400, 700, normal, bold), <code>line-height</code> (a number), <code>text-align</code> (left, center, right), <code>text-transform</code> (none, uppercase), <code>line-clamp</code> (a number), <code>--min-font-size</code> (px).</li>
     <li>Colors: <code>#rgb</code>, <code>#rrggbb</code>, <code>#rrggbbaa</code>, <code>rgba(r, g, b, a)</code>, <code>white</code>, <code>black</code>, <code>transparent</code>, <code>var(--background)</code>, <code>var(--text)</code>, <code>var(--accent)</code>.</li>
     <li>An <code>img</code> covers its box; with one side given the other follows its proportions; with none it has its natural size (the logo's is at most 520×64).</li>
-    <li><code>line-clamp: n</code> cuts with … after n lines; with <code>--min-font-size</code> the text first shrinks down to that size to fit.</li>
+    <li><code>line-clamp: n</code> cuts with … after n lines. With <code>--min-font-size</code> the text first shrinks, down to that size, to fit its lines, its <code>height</code>, the column it is in and its longest word.</li>
     <li>Anything else is an error that names what is wrong.</li>
   </ul>
 </dialog>

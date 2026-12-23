@@ -53,7 +53,9 @@ Templates take a small part of HTML and CSS, and anything outside it is an error
 npx hemog preview card.html   # --port 4400
 ```
 
-It saves `card.html`, and `card.json` beside it with your colors, logo and font. `load` reads both, where there is a file system:
+`npx hemog render card.html` draws it to `card.jpg` without the editor, with its difficult cases beside it, and says what is wrong with the design.
+
+The editor saves `card.html`, and `card.json` beside it with your colors, logo and font. `load` reads both, where there is a file system:
 
 ```js
 import { load } from "hemog/node";

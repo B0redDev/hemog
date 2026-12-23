@@ -28,6 +28,10 @@ npx hemog preview card.html
 
 It opens the [editor](#templates) at the address it prints. When you like the card, **Use it…** gives you the code for your site.
 
+### With a coding agent
+
+Ask it for a card made with hemog that looks like your site. There is nothing to install for it: `npx hemog --help` says where the guide and the templates are, and [`npx hemog render card.html`](#templates) draws the card, with a very long title and without a photo too, and lists what is wrong with it.
+
 ## Pick your platform
 
 | | Install | You write |
@@ -53,6 +57,14 @@ npx hemog preview card.html
 ![The editor: the elements of the card on the left, the card in the middle with its title chosen, its controls on the right, and below the same card with a short title, a very long one, without a photo and with only a title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/editor.webp)
 
 Drag anything on the card to move it, and its squares to resize it: the rest stays where it is. It snaps to the margins, to the middle and to what is beside it, and holds on to the nearest corner, so that a longer title grows away from the edge instead of over it. The list on the left changes what is over what. Below the card, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. **Try with…** has a field for every name in the template, so that you see the card with your own content, one value at a time or pasted as JSON. A name of your own, such as `platform`, goes on the card as you add it. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
+
+To see a card without the editor, or from a script:
+
+```sh
+npx hemog render card.html
+```
+
+It writes `card.jpg`, and `card-cases.jpg` with the same difficult cases. It also says what is wrong with the design: text that is cut, leaves the card, covers other text or can hardly be read, and names that hold nothing.
 
 **Save** writes `card.html`, and beside it `card.json` with your colors, logo and font, so that your site draws the card you saw. Keep the files together. **Use it…** has the code for each platform, with the names of your template already in it, and says which of them a platform can't fill.
 
@@ -108,15 +120,15 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 - What else an item has: `{ photo, title, topic: "Travel" }` in JavaScript and Astro, `Item(photo, title, data={"topic": "Travel"})` in Python and PHP (`data: ['topic' => 'Travel']`), and a `data` in each item in Django, whose signed URLs can be read by anyone.
 - WordPress adds `site`, and for posts `author`, `date`, `category` and `excerpt`. EmDash adds `site`, and for entries `author` and `date`. Django adds `site` when `HEMOG` has it.
 
-`{{#name}}…{{/name}}` also shows its inside only when there is a value, and `{{^name}}…{{/name}}` only when there isn't. What a name holds is always text, never HTML.
+`{{#name}}…{{/name}}` repeats for each element of any list, `{{.}}` when it is a plain one. It also shows its inside only when there is a value, and `{{^name}}…{{/name}}` only when there isn't. What a name holds is always text, never HTML.
 
 ### HTML and CSS
 
 - **Elements:** `div`, `section`, `article`, `header`, `footer`, `main`, `p`, `h1` to `h6`, `img`, and `<hemog-wall>`, the tilted wall of the items' photos (`shape="landscape"` for videos). None has margins, and only headings are bold. Text can't mix styles inside a line: there is no `span`.
 - **Layout:** `display` (`block`, `flex`), `flex-direction`, `justify-content`, `align-items`, `gap`, `flex` (a number), `width`, `height`, `padding`, `margin`, `position` (`relative`, `absolute`), `top`, `right`, `bottom`, `left`, `inset`, `overflow`.
-- **Looks:** `background` (a color or a `linear-gradient`), `border-radius`, `color`.
-- **Dots:** `--dither: 4px` prints an `img`, a gradient or the wall in square dots of that size. The ink of a photo is its `color`: `color: var(--accent); --dither: 4px` is a photo in your accent color. Leave it out for the photo as it is.
-- **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, long text shrinks down to that size before it is cut.
+- **Looks:** `background` (a color or a `linear-gradient`), `background-color`, `border-radius`, `color`.
+- **Dots:** `--dither: 4px` prints an `img`, a gradient or the wall in square dots of that size. The ink of a photo is its `color`: `color: var(--accent); --dither: 4px` is a photo in your accent color. A light ink draws the light parts and a dark one the dark parts, compared with the image's own `background` or else the card's. Leave it out for the photo as it is.
+- **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, text shrinks down to that size to fit its `line-clamp`, its `height`, the column it is in and its longest word, and only then is cut.
 - **Selectors:** tags, `.classes`, `#ids`, combined, nested with a space or `>`, in lists.
 - **Units:** `px`, and `%` for `width`, `height` and `border-radius`.
 - **Colors:** `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgba()`, `white`, `black`, `transparent`, and the brand's `var(--background)`, `var(--text)` and `var(--accent)`.
@@ -342,6 +354,8 @@ php php/hemog-install && php php/tests/run.php
 wordpress/build.sh                           # packs dist/hemog-wordpress.zip, after the JavaScript build
 wp eval-file wordpress/tests.php             # on a throwaway site with the plugin active
 ```
+
+[AGENTS.md](https://github.com/B0redDev/hemog/blob/main/AGENTS.md) has what a coding agent needs to work on hemog itself.
 
 `engine/` is the Blood program: it turns a frame of length-prefixed parts (`engine/card.blood`) into a JPEG, in parallel from `main.blood` and on one thread from `wasm.blood`. A template goes through `html.blood`, `css.blood`, `layout.blood` and `template.blood`. `python/`, `js/`, `php/` and `wordpress/` are thin wrappers around it.
 
