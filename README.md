@@ -6,6 +6,11 @@ You give it a title and some photos; it gives you a 1200×630 JPEG with a tilted
 
 > **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process or WebAssembly instance, so a photo that crashes the engine costs you one card, not your server.
 
+```sh
+pip install hemog   # Python 3.10+, Linux x86-64
+npm install hemog   # Node 20+, Cloudflare Workers
+```
+
 ## Python
 
 ```python
