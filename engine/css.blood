@@ -256,6 +256,27 @@ priv fn shadow_of(value: str, palette: Palette) -> Shadow fails { BadInput } {
     Shadow { x: v[0], y: v[1], blur: v[2], spread: v[3], color: paint("box-shadow", all[n - 1], palette)? }
 }
 
+/// Reads `dots 32px var(--accent)`, or `dots 32px 6px var(--accent)` with how thick they are.
+priv fn pattern_of(value: str, palette: Palette) -> Pattern fails { BadInput } {
+    if value == "none" { return Pattern {} }
+    let all = words(value)
+    let n = all.len()
+    let motif: Motif = match (if n > 0 { all[0].clone() } else { "" }) {
+        "dots" => .Dots,
+        "grid" => .Grid,
+        "lines" => .Lines,
+        "checks" => .Checks,
+        "crosses" => .Crosses,
+        _ => .None,
+    }
+    if motif == .None || n < 3 || n > 4 || (n == 4 && motif == .Checks) {
+        fail BadInput { reason: "--pattern: $value: write dots, grid, lines, checks or crosses, how far apart and a color, such as dots 32px var(--accent)" }
+    }
+    let size = pixels("--pattern", all[1], 4.0)?
+    let thick = if n == 4 { pixels("--pattern", all[2], 1.0)? } else if motif == .Dots { std.f64.max(2.0, (size / 6.0).round()) } else { 2.0 }
+    Pattern { motif, size, thick, color: paint("--pattern", all[n - 1], palette)? }
+}
+
 const MAX_BLUR: f64 = 200.0
 
 priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadInput } {
@@ -301,6 +322,7 @@ priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadIn
             if name == "background" { s.gradient = Gradient {} }
         }
         "--dither" => s.dither = if value == "none" { 0 } else { number(name, (try value.strip_suffix("px")).ok() ?? value, 2.0, 40.0)?.round().to_u64() },
+        "--pattern" => s.pattern = pattern_of(value, palette)?,
         "border-radius" => s.radius = length(name, value)?,
         "border" if value == "none" || value == "0" => s.border = 0.0,
         "border" => {

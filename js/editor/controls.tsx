@@ -182,6 +182,28 @@ function Inside() {
 /** The words of a value; what is in parentheses stays with the name before it. */
 const wordsOf = (value: string) => value.match(/[^\s(]+(\([^)]*\))?/g) ?? [];
 
+function Motif() {
+  const [motif = "none", apart = "", ...rest] = wordsOf(now("--pattern"));
+  const color = rest.pop() ?? "var(--accent)";
+  const size = parseFloat(apart) || 32;
+  // what the engine takes when it isn't told
+  const thick = parseFloat(rest[0] ?? "") || (motif === "dots" ? Math.max(2, Math.round(size / 6)) : 2);
+  const print = (motif: string, size: number, thick: number | undefined, color: string) => apply({ "--pattern": [motif, `${size}px`, ...(thick && motif !== "checks" ? [`${thick}px`] : []), color].join(" ") });
+  const none: Option = ["None", { "--pattern": null }, motif === "none"];
+  return (
+    <>
+      <Choice label="Pattern" options={[none, ...["dots", "grid", "lines", "checks", "crosses"].map((name): Option => [name[0].toUpperCase() + name.slice(1), () => print(name, size, undefined, color), motif === name])]} />
+      {motif !== "none" && (
+        <>
+          <Slider label="Apart" control="pattern size" min={8} max={160} value={size} says={`${size}px`} put={(size) => print(motif, size, rest.length ? thick : undefined, color)} />
+          {motif !== "checks" && <Slider label="Thickness" control="pattern thick" min={1} max={40} value={thick} says={`${thick}px`} put={(thick) => print(motif, size, thick, color)} />}
+          <Color label="Pattern color" name="--pattern" value={color} put={(color) => print(motif, size, rest.length ? thick : undefined, color)} />
+        </>
+      )}
+    </>
+  );
+}
+
 function Edges() {
   const [width, , edge = "var(--text)"] = wordsOf(now("border"));
   const thick = parseFloat(width ?? "") || 0;
@@ -280,6 +302,7 @@ export function Controls() {
             <Section title="Background">
               <Color label="Color" name="background" none={node.tag !== "body"} />
               {gradient && [<p class="hint">Now a gradient: change its colors in the code.</p>, <Dots ink={false} />]}
+              <Motif />
             </Section>
           )}
           {node.parent && <Placement node={node} />}

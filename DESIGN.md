@@ -167,7 +167,9 @@ Spacing goes in steps of 4px, which is also the side of a dot, so what is printe
 
 ## Elevation & Depth
 
-None. A photocopy is flat. There are no shadows, no blur, no glass, and nothing floats. What is on top covers what is under it, with a hard edge. A dialog has a border and a dark page behind it, and that is as deep as it gets.
+None. A photocopy is flat. There is no blur, no glass, and nothing floats. What is on top covers what is under it, with a hard edge. A dialog has a border and a dark page behind it, and that is as deep as it gets.
+
+The one shadow there is is a second plate that slipped: a solid block of blood behind a print, off by its own thickness and as sharp as the print.
 
 A photo gives way to the page in dots, never through a soft fade.
 
@@ -175,7 +177,7 @@ A photo gives way to the page in dots, never through a soft fade.
 
 Square corners, everywhere: buttons, fields, photos, tags, dialogs. The things that are round are round in the world: blood cells, a score in its disc.
 
-The wall is tilted by five degrees and its boxes have slightly rounded corners, because they are prints pinned to a board. Nothing else is tilted.
+The wall is tilted by five degrees and its boxes have slightly rounded corners, because they are prints pinned to a board. A single print can lean too, when it is the subject of the card: the cover in a review, the screen in a showcase. Words never do, but for a score on its print.
 
 The logo's edges are torn a little, as ink spreads in cheap paper. That roughness belongs to the logo and to headlines drawn as pictures. It is never a filter over a screen.
 
@@ -197,7 +199,7 @@ The `color` is the ink. The engine sees whether it is lighter or darker than the
 - The grid is always square to the card, except on the wall, where the dots are part of the prints and tilt with them.
 - A photo without a clear subject turns to noise. Choose one with a shape that reads at a glance.
 
-`@js/templates/cover.html`, `@js/templates/article.html`, `@js/templates/wall.html`, `@js/templates/poster.html` and `@js/templates/words.html` are the reference for all of this.
+`@js/templates/cover.html`, `@js/templates/article.html`, `@js/templates/wall.html`, `@js/templates/poster.html`, `@js/templates/words.html`, `@js/templates/showcase.html` and `@js/templates/review.html` are the reference for all of this.
 
 ## Motion
 
@@ -234,7 +236,7 @@ Two places don't wear this. Inside WordPress, the settings look like WordPress, 
 - **Do** make the title larger than feels polite.
 - **Do** check a card at 300 pixels wide, with a very long title and with no photo, before calling it done.
 - **Don't** add a second color to make something stand out. Make it larger, or remove what is beside it.
-- **Don't** use a smooth gradient, a glow, a shadow or a rounded corner. Any one of them turns the poster back into a website.
+- **Don't** use a smooth gradient, a glow, a soft shadow or a rounded corner. Any one of them turns the poster back into a website.
 - **Don't** dither text, logos or screenshots. Dots are for photos and for empty space.
 - **Don't** draw a drop. It is the language's mark, and beside ours it says that we are them.
 - **Don't** decorate with cells inside the tool. They live in the header and in pictures of hemog.

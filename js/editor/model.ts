@@ -43,7 +43,7 @@ const DEFAULTS: Record<string, string> = {
   "font-size": "32px", "line-height": "1.2", "text-align": "left", "text-transform": "none", "font-weight": "400", color: "var(--text)",
   background: "transparent", padding: "0", margin: "0", gap: "0", display: "block", "flex-direction": "row", "justify-content": "flex-start",
   "align-items": "stretch", position: "static", width: "auto", height: "auto", "border-radius": "0", overflow: "visible", flex: "0", "--dither": "none",
-  border: "none", "box-shadow": "none", transform: "none",
+  "--pattern": "none", border: "none", "box-shadow": "none", transform: "none",
 };
 const PROPERTIES = [...Object.keys(DEFAULTS), ...SIDES, "inset", "background-color", "line-clamp", "--min-font-size"];
 const ELEMENTS = ["body", "div", "section", "article", "header", "footer", "main", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "style", "hemog-wall"];
@@ -207,8 +207,8 @@ export function parse(text: string): Model {
       at = Math.min(find(text, ">", to) + 1, text.length);
       continue;
     }
-    // what a section adds to a class counts as there
-    const classes = (found.class?.value ?? "").replace(/\{\{[^}]*\}\}/g, " ").split(/\s+/).filter(Boolean);
+    // what a section adds to a class counts as there, and what one adds when something is missing doesn't
+    const classes = (found.class?.value ?? "").replace(/\{\{\s*\^\s*([\w.]+)\s*\}\}[^]*?\{\{\s*\/\s*\1\s*\}\}|\{\{[^}]*\}\}/g, " ").split(/\s+/).filter(Boolean);
     const read = { at, inner: end, close: end, end, attributes: found, id: found.id?.value.trim() ?? "", classes };
     const node: Node = tag === "body" ? Object.assign(body, read) : { tag, parent: open.at(-1)!, depth: open.length, words: "", ...read };
     if (tag !== "body") {

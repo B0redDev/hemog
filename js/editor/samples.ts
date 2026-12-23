@@ -12,6 +12,7 @@ export const DATA = {
   date: "2026-03-14",
   category: "Travel",
   author: "Ada Lovelace",
+  rating: "8.5",
   excerpt: "Twelve hours, two borders and one very good breakfast: what the slow way to get there is like.",
 };
 export const LONG = "Everything we learned, broke, rebuilt and measured while moving ten years of photo-heavy social cards from a headless browser to a tiny engine that fits inside a worker, and why we would gladly do all of it again next year";

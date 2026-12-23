@@ -76,6 +76,10 @@ It writes `card.jpg`, and `card-cases.jpg` with the same difficult cases. It als
 |---|---|
 | ![A red poster with a photo of a concert printed in black dots, the title in capitals under it](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/poster.jpg) | ![Red dots falling from the top of a black card, with a tag and a very large title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/words.jpg) |
 
+| `showcase.html` | `review.html` |
+|---|---|
+| ![A black card with a fine grid of dots: the title on the left, and a picture of an app leaning in from the right with a hard red shadow](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/showcase.jpg) | ![A light card with thin slanted lines: the cover of a book like a tilted print with a red shadow, its score in a red disc, and the title beside it](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/review.jpg) |
+
 The cards at the top of this page are `wall.html` with a larger title, the [Anton](https://fonts.google.com/specimen/Anton) font and three colors. The dots are `--dither`, one line of CSS: remove it and the photos are as you took them. [DESIGN.md](https://github.com/B0redDev/hemog/blob/main/DESIGN.md) says how hemog looks and why, for people and for coding agents.
 
 A template is HTML and CSS, with names in double braces where your content goes:
@@ -95,7 +99,7 @@ A template is HTML and CSS, with names in double braces where your content goes:
 </div>
 ```
 
-The [five templates](https://github.com/B0redDev/hemog/tree/main/js/templates) that the editor starts from are files too. To use yours:
+The [seven templates](https://github.com/B0redDev/hemog/tree/main/js/templates) that the editor starts from are files too. To use yours:
 
 | | |
 |---|---|
@@ -128,6 +132,7 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 - **Layout:** `display` (`block`, `flex`), `flex-direction`, `justify-content`, `align-items`, `gap`, `flex` (a number), `width`, `height`, `padding`, `margin`, `position` (`relative`, `absolute`), `top`, `right`, `bottom`, `left`, `inset`, `overflow`.
 - **Looks:** `background` (a color or a `linear-gradient`), `background-color`, `border-radius`, `color`.
 - **Edges:** `border: 6px solid var(--accent)`, on all four sides, and one `box-shadow`, such as `0 20px 60px rgba(0, 0, 0, 0.5)`.
+- **Patterns:** `--pattern: dots 32px var(--accent)` over any background: `dots`, `grid`, `lines`, `checks` or `crosses`, how far apart, and a color. A second length is how thick they are: `grid 60px 1px rgba(255, 255, 255, 0.2)`.
 - **Turning:** `transform: rotate(-6deg)`, or in perspective `transform: perspective(1000px) rotateX(20deg) rotateY(-20deg)`. What is in the element turns with it.
 - **Dots:** `--dither: 4px` prints an `img`, a gradient or the wall in square dots of that size. The ink of a photo is its `color`: `color: var(--accent); --dither: 4px` is a photo in your accent color. A light ink draws the light parts and a dark one the dark parts, compared with the image's own `background` or else the card's. Leave it out for the photo as it is.
 - **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, text shrinks down to that size to fit its `line-clamp`, its `height`, the column it is in and its longest word, and only then is cut.

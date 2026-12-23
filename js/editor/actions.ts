@@ -8,7 +8,7 @@ import { boxes, design, files, fresh, own, recall, state, unsaved, update } from
 
 /** ?live: the template is a file that `hemog preview` serves and saves. */
 export const live = new URLSearchParams(location.search).has("live");
-export const STARTS: Record<string, string> = { cover: "Big photo", article: "Half and half", poster: "Framed", words: "Only words", wall: "Photo wall" };
+export const STARTS: Record<string, string> = { cover: "Big photo", article: "Half and half", poster: "Framed", words: "Only words", wall: "Photo wall", showcase: "Showcase", review: "Review" };
 
 export const chosenNode = () => state.model.nodes[state.chosen];
 export const movable = (node: Node) => node.tag !== "body" && node.tag !== "hemog-wall";

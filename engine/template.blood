@@ -146,8 +146,8 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
     if styles[0].plane.turned { fail BadInput { reason: "transform: the body can't be turned: turn a div in it" } }
     for i in 1..spots.len() {
         let own = styles[i]
-        if doc.nodes[i].tag == "hemog-wall" && (own.plane.turned || own.border > 0.0 || own.shadow.color > 0) {
-            fail BadInput { reason: "hemog-wall takes no transform, border or box-shadow: it covers the whole card" }
+        if doc.nodes[i].tag == "hemog-wall" && (own.plane.turned || own.border > 0.0 || own.shadow.color > 0 || own.pattern.motif != .None) {
+            fail BadInput { reason: "hemog-wall takes no transform, border, box-shadow or --pattern: it covers the whole card" }
         }
     }
     let turned = planes(doc, styles, spots)?
@@ -399,6 +399,47 @@ priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64
     stamp(mut canvas, visible(x, y, w, h), mask) { px, py => wash.at(px.to_f64() + 0.5, py.to_f64() + 0.5) }
 }
 
+/// How much of a shape there is at some distance from its edge, inside being negative.
+priv fn solidity(out: f64) -> f64 { std.f64.clamp(0.5 - out, 0.0, 1.0) }
+
+/// The color of a pattern at a point, from the middle of its box.
+priv fn Pattern.at(p: Pattern, x: f64, y: f64) -> u32 {
+    if p.motif == .Checks {
+        let place = (x / p.size).floor() + (y / p.size).floor()
+        return if (place / 2.0).floor() * 2.0 == place { p.color } else { 0 }
+    }
+    let half = p.thick / 2.0
+    // from the nearest of the places where the shapes are
+    let (dx, dy) = ((x - (x / p.size).round() * p.size).abs(), (y - (y / p.size).round() * p.size).abs())
+    let there = match p.motif {
+        .Dots => solidity(std.f64.hypot(dx, dy) - half),
+        .Grid => solidity(std.f64.min(dx, dy) - half),
+        .Lines => {
+            let along = (x + y) / (2.0f64).sqrt()
+            solidity((along - (along / p.size).round() * p.size).abs() - half)
+        }
+        _ => {
+            let arm = std.f64.max(half, p.size / 6.0)
+            solidity(std.f64.min(std.f64.max(dx - half, dy - arm), std.f64.max(dx - arm, dy - half)))
+        }
+    }
+    (p.color & 0xffffff) | (((p.color >> 24).to_f64() * there).round().to_u32() << 24)
+}
+
+priv fn fill_pattern(mut canvas: Vec<u8>, p: Pattern, box: (f64, f64, f64, f64), mask: view Vec<u8>, plane: Plane) {
+    let (x, y, w, h) = box
+    // it is the same on both sides of the middle, which is on a whole pixel, or in one when the lines are odd
+    let odd = if p.motif != .Dots && p.motif != .Lines && p.thick % 2.0 == 1.0 { 0.5 } else { 0.0 }
+    let (cx, cy) = ((x + w / 2.0).floor() + odd, (y + h / 2.0).floor() + odd)
+    if plane.turned {
+        let back = plane.back()
+        let (left, top, wide, tall) = plane.around(x, y, w, h)
+        stamp(mut canvas, visible(left, top, wide, tall), mask) { px, py => averaged(back, px, py, 3) { u, v => p.at(u - cx, v - cy) } }
+        return
+    }
+    stamp(mut canvas, visible(x, y, w, h), mask) { px, py => p.at(px.to_f64() + 0.5 - cx, py.to_f64() + 0.5 - cy) }
+}
+
 priv fn premultiplied(c: u32) -> u32 {
     let a = c >> 24
     if a == 255 { return c }
@@ -473,10 +514,11 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
         }
         if style.background >> 24 > 0 { fill_path(mut sheet, plane.path(rounded(x, y, w, h, style.radius)), style.background, masks[within]) }
         let pictured = next < s.pictures.len() && s.pictures[next] == i
-        if style.gradient.count > 0 || pictured {
+        if style.gradient.count > 0 || style.pattern.motif != .None || pictured {
             let own: Vec<u8> = if is_square(style.radius) && !plane.turned { [] } else { coverage(plane.path(rounded(x, y, w, h, style.radius)), masks[within]) }
             let mask = if own.len() > 0 { own } else { masks[within].clone() }
             if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask, style.dither, plane) }
+            if style.pattern.motif != .None { fill_pattern(mut sheet.canvas.pixels, style.pattern, (x, y, w, h), mask, plane) }
             if pictured {
                 if s.card.review && !s.is_placed(i) { review.picture(x, y, w, h) }
                 if pictures[next] is .Some(photo) {

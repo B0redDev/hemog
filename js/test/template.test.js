@@ -106,6 +106,15 @@ test("a text that can shrink fits its height and its column, and shrinks before 
   assert.equal((await size('<h1 data-at="t" style="font-size: 100px; height: 90px; width: 300px">Two words</h1>')).size, 100);
 });
 
+test("a title without spaces goes to more lines before it shrinks", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  // a font of squares for U+4E00 to U+4E1F, each as wide as it is tall
+  const font = readFileSync(new URL("squares.ttf", import.meta.url));
+  const title = Array.from({ length: 24 }, (_, i) => String.fromCodePoint(0x4e00 + i)).join("");
+  const [text] = await drawing.boxes('<h1 data-at="t" style="width: 800px; font-size: 100px; line-height: 1; line-clamp: 3; --min-font-size: 40px">{{title}}</h1>', { title, brand: { font } });
+  assert.deepEqual([text.size, text.height], [100, 300]);
+});
+
 test("borders, shadows and transforms", async () => {
   const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
   const box = "position: absolute; left: 400px; top: 200px; width: 400px; height: 200px";
@@ -121,8 +130,9 @@ test("borders, shadows and transforms", async () => {
   const [leans] = await drawing.boxes(`<div data-at="a" style="${box}; transform: perspective(600px) rotateY(40deg)"></div>`);
   assert.deepEqual(leans.corners.map(({ x, y }) => [x, y]), [[405, 173], [726, 218], [726, 382], [405, 427]]);
   const works = (css, tag = "div") => drawing.render(`<${tag} style="${tag === "div" ? box : ""}; ${css}"></${tag}>`);
-  for (const css of ["border: none", "box-shadow: none", "transform: none", "transform: rotate(0)", "box-shadow: 4px 4px var(--accent)", "border: 300px solid white", "box-shadow: 0 0 200px 50px black", "box-shadow: 0 0 9px -500px black", "transform: rotate(180deg)", "left: -900px; transform: rotate(30deg); box-shadow: 0 0 80px black; border: 4px solid white; background: linear-gradient(red, white)".replace("red", "black")]) await works(css);
+  for (const css of ["--pattern: none", "--pattern: checks 40px white", "--pattern: lines 4px 40px var(--accent); transform: rotate(9deg)", "border: none", "box-shadow: none", "transform: none", "transform: rotate(0)", "box-shadow: 4px 4px var(--accent)", "border: 300px solid white", "box-shadow: 0 0 200px 50px black", "box-shadow: 0 0 9px -500px black", "transform: rotate(180deg)", "left: -900px; transform: rotate(30deg); box-shadow: 0 0 80px black; border: 4px solid white; background: linear-gradient(red, white)".replace("red", "black")]) await works(css);
   const fails = [
+    ["--pattern: stars 9px white", /write dots, grid/], ["--pattern: checks 9px 2px white", /write dots, grid/], ["--pattern: dots 2px white", /from 4 to/], ["--pattern: dots 20px", /write dots, grid/],
     ["border: 2px dashed white", /^border: 2px dashed white: write it as 6px solid/], ["border-top: 2px solid white", /border-top: write border:/],
     ["box-shadow: 0 0 9px white, 0 0 9px black", /write one shadow/], ["box-shadow: inset 0 0 9px white", /box-shadow: inset should be in px/], ["box-shadow: 0 0 900px white", /at most 200px soft/],
     ["transform: scale(2)", /transform: scale\(2\): a card has perspective/], ["transform: rotate(1rad)", /should be in degrees/], ["transform: rotateY(90deg)", /edge-on/], ["transform: perspective(100px) rotateY(80deg)", /too close to the eye/],
@@ -197,7 +207,7 @@ test("brand.fontRegular changes a template's regular text, and nothing of the wa
 test("the shipped templates draw with everything and with nothing", async () => {
   const folder = new URL("../templates/", import.meta.url);
   const names = readdirSync(folder).filter((name) => name.endsWith(".html"));
-  assert.deepEqual(names.sort(), ["article.html", "cover.html", "poster.html", "wall.html", "words.html"]);
+  assert.deepEqual(names.sort(), ["article.html", "cover.html", "poster.html", "review.html", "showcase.html", "wall.html", "words.html"]);
   const photo = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
   const logo = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="200" height="64" fill="#fff"/></svg>');
   const full = {

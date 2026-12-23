@@ -17,7 +17,7 @@ const content = {
   title: "Hello",
   items: Array.from({ length: 3 }, () => ({ photo, title: "One" })),
   brand: { logo: photo },
-  data: { site: "Site", author: "Ada", avatar: photo, date: "Today", category: "News", excerpt: "Some words" },
+  data: { site: "Site", author: "Ada", avatar: photo, date: "Today", category: "News", excerpt: "Some words", rating: "9" },
 };
 const node = (model, label) => model.nodes.find((node) => describe(node).label === label);
 
@@ -25,8 +25,9 @@ test("the engine says where it drew each element, and the marks change nothing",
   for (const text of shipped) {
     const model = parse(text);
     const found = await boxes(marked(model), content);
-    // all but what only shows when there is no category
-    const drawn = [...model.nodes.keys()].filter((i) => i > 0 && !/\{\{\^category\}\}\{\{#site\}\}$/.test(text.slice(0, model.nodes[i].at)));
+    // all but what only shows when something is missing, and what is in it
+    const missing = (node): boolean => Boolean(node) && (/\{\{\^(category|cover)\}\}(\{\{#\w+\}\})?$/.test(text.slice(0, Math.max(node.at, 0))) || missing(node.parent));
+    const drawn = [...model.nodes.keys()].filter((i) => i > 0 && !missing(model.nodes[i]));
     assert.deepEqual([...new Set(found.map(({ mark }) => +mark))], drawn);
     assert.deepEqual((await render(marked(model), content)).jpeg, (await render(text, content)).jpeg);
   }
@@ -157,7 +158,7 @@ test("an element taken out of the order goes where it is dragged, and nothing el
       const lifted = parse(lift(model, node, before));
       const still = await drawn(lifted);
       const to = { ...at, x: at.x + 37, y: at.y - 21 };
-      const moved = parse(placeAt(lifted, lifted.nodes[index], to, still.get(frameOf(lifted, lifted.nodes[index]))));
+      const moved = parse(placeAt(lifted, lifted.nodes[index], to, roomOf(lifted, lifted.nodes[index], still)));
       const after = await drawn(moved);
       const { label } = describe(node);
       for (const [i, other] of model.nodes.entries()) {
@@ -305,6 +306,12 @@ test("what is turned is caught, moved and pulled where it is seen", () => {
   // its right side, seen at the bottom, goes down by 100: the top stays where it was seen
   const pull = pulled(turned, { ...flat, width: 500 }, own, axesOf());
   assert.deepEqual([pull.x, pull.y, pull.width, pull.corners], [350, 250, 500, [{ x: 700, y: 100 }, { x: 700, y: 600 }, { x: 500, y: 600 }, { x: 500, y: 100 }]]);
+});
+
+test("a class for when something is missing is not counted on", () => {
+  const model = parse('<style>.a { width: 10px } .b { width: 20px } .c { width: 30px }</style><p class="a {{#x}}b{{/x}} {{^x}}c{{/x}}">x</p>');
+  assert.deepEqual(model.nodes[1].classes, ["a", "b"]);
+  assert.equal(valueOf(model, model.nodes[1], "width"), "20px");
 });
 
 test("borders and transforms count for what is placed in them, and can be taken away", () => {

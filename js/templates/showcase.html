@@ -1,0 +1,21 @@
+<!-- Something to look at, such as an app, a site or a product: its picture leans in from the right, over a pattern.
+     Names: title, cover, category or else site, excerpt, logo. All but the title can be left out. -->
+<style>
+  body { display: flex; align-items: center; background: var(--background); --pattern: dots 32px 4px rgba(128, 128, 128, 0.35) }
+  .text { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 56px }
+  .beside { width: 580px }
+  .tag { margin: 0 0 24px; padding: 6px 16px; font-size: 28px; font-weight: 700; text-transform: uppercase; color: var(--background); background: var(--accent) }
+  h1 { width: 100%; font-size: 84px; line-height: 1; line-clamp: 5; --min-font-size: 40px; text-transform: uppercase }
+  .excerpt { margin: 24px 0 0; font-size: 28px; line-height: 1.3; line-clamp: 3 }
+  .logo { margin: 36px 0 0; height: 48px }
+  /* past the edge on purpose: there is more of it than fits */
+  .screen { position: absolute; left: 610px; top: 105px; width: 700px; height: 420px; border: 8px solid var(--text); box-shadow: -20px 20px 0 var(--accent); transform: perspective(1400px) rotateY(-24deg) rotateX(6deg) }
+</style>
+<div class="text {{#cover}}beside{{/cover}}">
+  {{#category}}<p class="tag">{{category}}</p>{{/category}}
+  {{^category}}{{#site}}<p class="tag">{{site}}</p>{{/site}}{{/category}}
+  <h1>{{title}}</h1>
+  {{#excerpt}}<p class="excerpt">{{excerpt}}</p>{{/excerpt}}
+  {{#logo}}<img class="logo" src="{{logo}}">{{/logo}}
+</div>
+{{#cover}}<img class="screen" src="{{cover}}">{{/cover}}

@@ -55,6 +55,13 @@ pub struct Gradient {
 @derive(Copy)
 pub struct Shadow { pub x: f64 = 0.0, pub y: f64 = 0.0, pub blur: f64 = 0.0, pub spread: f64 = 0.0, pub color: u32 = 0 }
 
+@derive(Copy, Eq)
+pub enum Motif { None, Dots, Grid, Lines, Checks, Crosses }
+
+/// `--pattern`: one shape again and again, `size` from one to the next, `thick` pixels wide.
+@derive(Copy)
+pub struct Pattern { pub motif: Motif = Motif.None, pub size: f64 = 0.0, pub thick: f64 = 0.0, pub color: u32 = 0 }
+
 /// The computed values of a node. Sides are top, right, bottom, left. Colors are packed 0xAABBGGRR, not premultiplied.
 @derive(Copy)
 pub struct Style {
@@ -70,6 +77,7 @@ pub struct Style {
     pub margin: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
     pub background: u32 = 0
     pub gradient: Gradient = Gradient {}
+    pub pattern: Pattern = Pattern {}
     pub radius: Length = Length.Auto
     /// How thick the border is, which the padding already has in it, and its color.
     pub border: f64 = 0.0

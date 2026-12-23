@@ -45,7 +45,7 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 0.75rem; he
 input[type="range"]::-moz-range-thumb { width: 0.75rem; height: 1.25rem; border: 0; border-radius: 0; background: var(--red); }
 #title { width: 100%; resize: vertical; }
 
-.seg { display: inline-flex; border: 1px solid var(--edge); }
+.seg { display: inline-flex; border: 1px solid var(--edge); flex-wrap: wrap; }
 .seg button { border: 0; background: none; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--red); color: #fff; font-weight: 700; }
 

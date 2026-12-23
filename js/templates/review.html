@@ -1,0 +1,31 @@
+<!-- A review of a book, a film, a game or a place: its cover like a print on a wall, with the score on it.
+     Names: title, cover, rating (short, such as 8.5), category or else site, excerpt, author. All but the title can be left out. -->
+<style>
+  body { display: flex; align-items: center; background: var(--background); --pattern: lines 20px 2px rgba(128, 128, 128, 0.22) }
+  .cover { position: relative; width: 370px; height: 500px; margin: 0 0 0 76px; border: 12px solid var(--text); box-shadow: 16px 16px 0 var(--accent); transform: rotate(-4deg) }
+  .cover img { width: 100%; height: 100% }
+  .score { position: absolute; right: -72px; bottom: -40px; width: 172px; height: 172px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 8px solid var(--background); background: var(--accent) }
+  .score p { width: 140px; font-size: 72px; font-weight: 700; line-height: 1; text-align: center; line-clamp: 1; --min-font-size: 32px; color: var(--background) }
+  .text { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 56px 56px 56px 112px }
+  .alone { padding: 56px }
+  .tag { margin: 0 0 24px; font-size: 28px; font-weight: 700; text-transform: uppercase; color: var(--accent) }
+  h1 { width: 100%; font-size: 88px; line-height: 1; line-clamp: 5; --min-font-size: 40px; text-transform: uppercase }
+  .excerpt { margin: 24px 0 0; font-size: 28px; line-height: 1.3; line-clamp: 3 }
+  .author { margin: 28px 0 0; font-size: 28px; font-weight: 700 }
+  /* without a cover the score has a place of its own */
+  .free { position: relative; right: 0; bottom: 0; margin: 0 56px 0 0 }
+</style>
+{{#cover}}
+<div class="cover">
+  <img src="{{cover}}">
+  {{#rating}}<div class="score"><p>{{rating}}</p></div>{{/rating}}
+</div>
+{{/cover}}
+<div class="text {{^cover}}alone{{/cover}}">
+  {{#category}}<p class="tag">{{category}}</p>{{/category}}
+  {{^category}}{{#site}}<p class="tag">{{site}}</p>{{/site}}{{/category}}
+  <h1>{{title}}</h1>
+  {{#excerpt}}<p class="excerpt">{{excerpt}}</p>{{/excerpt}}
+  {{#author}}<p class="author">{{author}}</p>{{/author}}
+</div>
+{{^cover}}{{#rating}}<div class="score free"><p>{{rating}}</p></div>{{/rating}}{{/cover}}
