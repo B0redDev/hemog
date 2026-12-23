@@ -69,16 +69,16 @@ def test_draws_the_title_the_photos_and_the_data(photo):
 def test_a_template_that_cannot_be_drawn_says_why():
     with pytest.raises(RenderError, match="filter"):
         render("<style>h1 { filter: blur(4px) }</style><h1>x</h1>")
-    with pytest.raises(RenderError, match="span"):
-        render("<span>x</span>")
+    with pytest.raises(RenderError, match="em"):
+        render("<em>x</em>")
     with pytest.raises(ValueError, match="template"):
         render("")
 
 
 def test_html_in_a_value_is_drawn_as_text():
     template = "<style>p { font-size: 60px }</style><p>{{x}}</p>"
-    # read as markup, a span would be an error
-    assert render(template, data={"x": "<span>hi</span>"}).jpeg != render(template).jpeg
+    # read as markup, an em would be an error
+    assert render(template, data={"x": "<em>hi</em>"}).jpeg != render(template).jpeg
 
 
 def test_font_regular_draws_the_regular_text():

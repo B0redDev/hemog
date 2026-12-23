@@ -188,7 +188,8 @@ priv fn planes(doc: view Doc, styles: view Vec<Style>, spots: view Vec<Spot>) ->
             let (cx, cy) = (x + w / 2.0, y + h / 2.0)
             plane = plane.with(shifted(cx, cy)).with(own).with(shifted(0.0 - cx, 0.0 - cy))
         }
-        if plane.turned {
+        // what is part of a line has no box
+        if plane.turned && w + h > 0.0 {
             for at in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
                 if plane.depth(at.0, at.1) < 0.1 { fail BadInput { reason: "transform: something this large comes too close to the eye: write a larger perspective()" } }
             }

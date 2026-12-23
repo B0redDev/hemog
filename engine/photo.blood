@@ -60,8 +60,9 @@ pub fn upright(move img: image.Image, turn: u64) -> image.Image {
     image.Image { w: dw.to_u32(), h: dh.to_u32(), pixels: move out }
 }
 
-/// Decodes a photo and crops it around its middle to cover w × h, on `under` where it is transparent.
-pub fn cover(file: [u8], w: u32, h: u32, under: u32) -> image.Image fails { image.Error } {
+/// Decodes a photo and crops it to cover w × h, on `under` where it is transparent. `at` is the part that stays: from
+/// 0, the left and the top, to 1.
+pub fn cover_at(file: [u8], w: u32, h: u32, under: u32, at: (f64, f64)) -> image.Image fails { image.Error } {
     let caps = image.Caps.default()
     let info = image.inspect(file, caps)?
     let source = if info.format is .Jpeg {
@@ -73,24 +74,29 @@ pub fn cover(file: [u8], w: u32, h: u32, under: u32) -> image.Image fails { imag
     } else {
         image.flatten_rgba(image.decode(file, caps)?, under)?
     }
-    crop(move source, w, h)?
+    crop(move source, w, h, at)?
 }
 
-/// Like `cover`, but what is transparent stays so.
-pub fn cover_clear(file: [u8], w: u32, h: u32) -> image.Image fails { image.Error } {
+/// The same around its middle.
+pub fn cover(file: [u8], w: u32, h: u32, under: u32) -> image.Image fails { image.Error } { cover_at(file, w, h, under, MIDDLE)? }
+
+pub const MIDDLE: (f64, f64) = (0.5, 0.5)
+
+/// Like `cover_at`, but what is transparent stays so.
+pub fn cover_clear(file: [u8], w: u32, h: u32, at: (f64, f64)) -> image.Image fails { image.Error } {
     let caps = image.Caps.default()
-    if image.inspect(file, caps)?.format is .Jpeg { cover(file, w, h, 0)? } else { crop(image.decode(file, caps)?, w, h)? }
+    if image.inspect(file, caps)?.format is .Jpeg { cover_at(file, w, h, 0, at)? } else { crop(image.decode(file, caps)?, w, h, at)? }
 }
 
-priv fn crop(move source: image.Image, w: u32, h: u32) -> image.Image fails { image.Error } {
+priv fn crop(move source: image.Image, w: u32, h: u32, at: (f64, f64)) -> image.Image fails { image.Error } {
     let (sw, sh) = (source.w.to_u64(), source.h.to_u64())
     let (tw, th) = (w.to_u64(), h.to_u64())
     let cw = std.num.max<u64>(1, std.num.min<u64>(sw, (sh * tw + th / 2) / th))
     let ch = std.num.max<u64>(1, std.num.min<u64>(sh, (sw * th + tw / 2) / tw))
     if cw == sw && ch == sh { return image.resample(source, w, h, .Lanczos)? }
     let cut: Vec<u8> = Vec.with_capacity(cw * ch * 4)
-    let left = (sw - cw) / 2
-    let top = (sh - ch) / 2
+    let left = ((sw - cw).to_f64() * at.0).to_u64()
+    let top = ((sh - ch).to_f64() * at.1).to_u64()
     for y in top..top + ch {
         cut.push_bytes(source.pixels.view_of()[(y * sw + left) * 4..(y * sw + left + cw) * 4])
     }

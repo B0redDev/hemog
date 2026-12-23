@@ -21,7 +21,9 @@ pub fn Review.new() -> Review { Review { lines: [], names: [], notes: [] } }
 priv fn Review.say(mut r: Review, note: str) { if r.notes.len() < MAX_FINDINGS { r.notes.push(note.clone()) } }
 
 /// The start of a text, to tell it from the others.
-priv fn quoted(text: str) -> str {
+priv fn quoted(marked: str) -> str {
+    let text = ""
+    for c in marked.chars() { if !is_mark(c) { text.push_scalar(c) } }
     if text.char_count() <= 28 { return "“$text”" }
     let start = ""
     for c in text.chars() {

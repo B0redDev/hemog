@@ -1,6 +1,6 @@
 // Everything that can be done to the template, to its file and to what is chosen.
 import { drawAll, drawOne } from "./drawing.ts";
-import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, roomOf, within } from "./model.ts";
+import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, isInline, lift, move, nudge, parse, placeAt, remove, roomOf, within } from "./model.ts";
 import { FILES, fromJson } from "./design.ts";
 import { SAMPLE } from "./samples.ts";
 import { moved } from "./turn.ts";
@@ -11,7 +11,7 @@ export const live = new URLSearchParams(location.search).has("live");
 export const STARTS: Record<string, string> = { cover: "Big photo", article: "Half and half", poster: "Framed", words: "Only words", wall: "Photo wall", showcase: "Showcase", review: "Review" };
 
 export const chosenNode = () => state.model.nodes[state.chosen];
-export const movable = (node: Node) => node.tag !== "body" && node.tag !== "hemog-wall";
+export const movable = (node: Node) => node.tag !== "body" && node.tag !== "hemog-wall" && !isInline(node);
 
 // --- The text, and its past
 

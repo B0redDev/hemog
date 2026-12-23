@@ -90,9 +90,9 @@ test("render draws the card and its difficult cases, and says what is wrong", (t
   assert.match(other.said, /^- card: {{gest}} has no value: a typo/m);
   assert.match(other.said, /^- card, no photo, only a title: “Mine” is hard to read: its contrast with what is behind it is 1\.\d/m);
   assert.doesNotMatch(other.said, /guest/);
-  const wrong = run("<span>x</span>");
+  const wrong = run("<em>x</em>");
   assert.equal(wrong.status, 1);
-  assert.match(wrong.said, /unsupported element: <span>/);
+  assert.match(wrong.said, /unsupported element: <em>/);
 });
 
 test("a file that isn't there is empty until it is saved", { timeout: 10_000 }, async (t) => {

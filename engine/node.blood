@@ -6,7 +6,8 @@ namespace hemog
 const MAX_NODES: u64 = 2000
 const MAX_DEPTH: u64 = 64
 
-/// An element, or a piece of text: then `tag` is empty and `text` is what it says.
+/// An element, or a piece of text: then `tag` is empty and `text` is what it says. A `span` is a node too, for its
+/// style, but nobody's child: where it starts and ends is marked in the text it is part of.
 pub struct Node {
     pub tag: str = ""
     pub id: str = ""
@@ -83,6 +84,8 @@ pub struct Style {
     pub border: f64 = 0.0
     pub edge: u32 = 0
     pub shadow: Shadow = Shadow {}
+    /// The part of an image that stays when it is cropped, from 0 to 1 across and down.
+    pub focus: (f64, f64) = MIDDLE
     pub plane: Plane = Plane {}
     /// The side of the dots that an image, a gradient or the wall is printed in. 0 is not.
     pub dither: u64 = 0
@@ -92,13 +95,16 @@ pub struct Style {
     /// `position: relative` or `absolute`: what is absolute inside is placed from this box.
     pub anchor: bool = false
     pub inset: [Length; 4] = [Length.Auto; 4]
-    // from here to upper, inherited
+    // from here to spacing, inherited
     pub color: u32 = 0xffffffff
     pub font_size: f64 = 32.0
     pub line_height: f64 = 1.2
     pub text_align: Align = Align.Start
     pub bold: bool = false
     pub upper: bool = false
+    /// What is added after each letter, as a part of the size; `raw` when it is still in pixels.
+    pub spacing: f64 = 0.0
+    pub raw: bool = false
     /// 0 is no limit.
     pub max_lines: u64 = 0
     /// Text with `max_lines` shrinks down to this before it is cut. 0 is never.

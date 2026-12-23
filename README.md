@@ -128,19 +128,19 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 
 ### HTML and CSS
 
-- **Elements:** `div`, `section`, `article`, `header`, `footer`, `main`, `p`, `h1` to `h6`, `img`, and `<hemog-wall>`, the tilted wall of the items' photos (`shape="landscape"` for videos). None has margins, and only headings are bold. Text can't mix styles inside a line: there is no `span`.
+- **Elements:** `div`, `section`, `article`, `header`, `footer`, `main`, `p`, `h1` to `h6`, `img`, and `<hemog-wall>`, the tilted wall of the items' photos (`shape="landscape"` for videos). None has margins, and only headings are bold. Inside a line, `span`, `b` and `strong` give some words another `color`, `font-weight` or `text-transform`: `<h1>Made <span class="red">fast</span></h1>`.
 - **Layout:** `display` (`block`, `flex`), `flex-direction`, `justify-content`, `align-items`, `gap`, `flex` (a number), `width`, `height`, `padding`, `margin`, `position` (`relative`, `absolute`), `top`, `right`, `bottom`, `left`, `inset`, `overflow`.
 - **Looks:** `background` (a color or a `linear-gradient`), `background-color`, `border-radius`, `color`.
 - **Edges:** `border: 6px solid var(--accent)`, on all four sides, and one `box-shadow`, such as `0 20px 60px rgba(0, 0, 0, 0.5)`.
 - **Patterns:** `--pattern: dots 32px var(--accent)` over any background: `dots`, `grid`, `lines`, `checks` or `crosses`, how far apart, and a color. A second length is how thick they are: `grid 60px 1px rgba(255, 255, 255, 0.2)`.
 - **Turning:** `transform: rotate(-6deg)`, or in perspective `transform: perspective(1000px) rotateX(20deg) rotateY(-20deg)`. What is in the element turns with it.
 - **Dots:** `--dither: 4px` prints an `img`, a gradient or the wall in square dots of that size. The ink of a photo is its `color`: `color: var(--accent); --dither: 4px` is a photo in your accent color. A light ink draws the light parts and a dark one the dark parts, compared with the image's own `background` or else the card's. Leave it out for the photo as it is.
-- **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, text shrinks down to that size to fit its `line-clamp`, its `height`, the column it is in and its longest word, and only then is cut.
+- **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `letter-spacing` (`-0.03em`, or px), `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, text shrinks down to that size to fit its `line-clamp`, its `height`, the column it is in and its longest word, and only then is cut.
 - **Selectors:** tags, `.classes`, `#ids`, combined, nested with a space or `>`, in lists.
 - **Units:** `px`, and `%` for `width`, `height` and `border-radius`.
 - **Colors:** `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgba()`, `white`, `black`, `transparent`, and the brand's `var(--background)`, `var(--text)` and `var(--accent)`.
 
-Later elements go over earlier ones. An `img` fills its box, cropped, and names don't work inside `<style>`: use a `style` attribute.
+Later elements go over earlier ones. An `img` fills its box, cropped around its middle: `object-position: 50% 20%`, or `top`, keeps another part, such as the face in a portrait. Names don't work inside `<style>`: use a `style` attribute, as in `style="object-position: {{focus}}"` for a part that your site knows.
 
 ## WordPress
 
@@ -287,7 +287,7 @@ The **brand** is what makes the cards yours. Every part is optional:
 | `background` | `#0b0b0b` | |
 | `text` | `#f5f5f5` | |
 | `accent` | `#d90429` | The badges |
-| `font` | Geist Bold | A static TrueType font, ideally bold |
+| `font` | Geist Bold | A `.ttf`, `.woff` or `.woff2`: a bold one, or a variable one, which is drawn at 700, and at 400 where a template has regular text |
 | `font_regular` | Geist, or `font` | The regular weight, for templates. `fontRegular` in JavaScript and PHP |
 | `logo` | | SVG, PNG, WebP or JPEG, drawn up to 520×64 |
 | `backdrop` | | An image behind everything, 1200×630 |
@@ -337,7 +337,7 @@ hemog's times include starting its process. Takumi lays out far more HTML and CS
 
 - Cards are 1200×630 JPEGs.
 - Photos over 32 megapixels are left out.
-- Fonts must be static TrueType (`.ttf`). No kerning, ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped, with a warning.
+- Fonts need TrueType outlines, not PostScript ones (`.otf`). Of a variable font only the weight changes. No ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped, with a warning.
 - SVG logos can't use `<text>`, masks, clip paths or radial gradients.
 - The native engine needs Linux x86-64 with AVX2 and glibc 2.34 or later, so not Alpine. On macOS and Windows, use the npm package.
 

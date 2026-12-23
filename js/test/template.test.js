@@ -115,6 +115,57 @@ test("a title without spaces goes to more lines before it shrinks", async () => 
   assert.deepEqual([text.size, text.height], [100, 300]);
 });
 
+test("fonts come in three formats and with every weight, and their letters keep their distances", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  // bars.ttf has an A from 500 units wide at 100 to 900 at 900, a V of 500, and brings the V 100 closer to an A
+  const [ttf, woff, woff2] = ["ttf", "woff", "woff2"].map((end) => readFileSync(new URL(`bars.${end}`, import.meta.url)));
+  const wide = async (html, font = ttf) => (await drawing.boxes(`<style>p, h1 { position: absolute; font-size: 100px }</style>${html}`, { brand: { font } }))[0].width;
+  assert.equal(await wide('<p data-at="a">AAAA</p>'), 260);
+  assert.equal(await wide('<h1 data-at="a">AAAA</h1>'), 320);
+  assert.equal(await wide('<h1 data-at="a">AVVA</h1>'), 80 + 40 + 50 + 80);
+  assert.equal(await wide('<p data-at="a" style="letter-spacing: -0.1em">AAAA</p>'), 220);
+  assert.equal(await wide('<p data-at="a" style="letter-spacing: 7px">AAAA</p>'), 288);
+  const card = '<style>p, h1 { font-size: 90px }</style><p>AV ÁA</p><h1>AV ÁA</h1>';
+  const drawn = await Promise.all([ttf, woff, woff2].map((font) => drawing.render(card, { brand: { font } })));
+  assert.deepEqual(drawn[1].jpeg, drawn[0].jpeg);
+  assert.deepEqual(drawn[2].jpeg, drawn[0].jpeg);
+  for (const font of [woff, woff2]) await assert.rejects(drawing.render(card, { brand: { font: font.subarray(0, font.length - 40) } }), /unreadable font/);
+  await assert.rejects(drawing.render(card, { brand: { font: new TextEncoder().encode("OTTO, with more after it") } }), /PostScript outlines/);
+});
+
+test("words of a line can look different, and it still wraps as one", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  const font = readFileSync(new URL("bars.ttf", import.meta.url));
+  const box = async (inside, css = "position: absolute") => (await drawing.boxes(`<style>p { font-size: 100px; line-height: 1; ${css} }</style><p data-at="a">${inside}</p>`, { brand: { font } }))[0];
+  // 65 wide when regular, 80 when bold; the spaces are those of HTML
+  assert.equal((await box("AA <b>AA</b> A")).width, 65 * 3 + 80 * 2 + 25 * 2);
+  assert.equal((await box("AA<span> A </span> A")).width, 65 * 4 + 25 * 2);
+  assert.equal((await box(" <span>AA</span>AA ")).width, 260);
+  assert.equal((await box("AA <span>AA AA</span> AA", "width: 300px")).height, 200);
+  assert.equal((await box("<span> </span>")).height, 0);
+  // a color goes on in the next line, and the letters are those of the plain text
+  const draw = (html) => drawing.render(`<style>p { width: 500px; font-size: 100px; line-height: 1; color: #ffffff } .same { color: #ffffff } .red { color: #ff0000 }</style>${html}`, {});
+  assert.deepEqual((await draw('<p>One <span class="same">two three</span> four</p>')).jpeg, (await draw("<p>One two three four</p>")).jpeg);
+  assert.notDeepEqual((await draw('<p>One <span class="red">two three</span> four</p>')).jpeg, (await draw('<p>One <span class="red">two</span> three four</p>')).jpeg);
+  await assert.rejects(draw('<p>One <span style="font-size: 20px">two</span></p>'), /font-size: a <span> is part of a line/);
+  await assert.rejects(draw("<p>One <span><div>two</div></span></p>"), /<div> can't go inside a <span>/);
+  await assert.rejects(draw("<p>One <span>two</p>"), /<\/p> closes nothing/);
+});
+
+test("a photo keeps the part it is told to", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  // black above, white below: what is left is one or the other
+  const { jpeg: photo } = await drawing.render('<style>div { height: 315px; background: black } .b { background: white }</style><div></div><div class="b"></div>');
+  const plain = async (color) => (await drawing.render(`<div style="width: 1200px; height: 100px; background: ${color}"></div>`)).jpeg;
+  const keep = async (at) => (await drawing.render('<img src="{{cover}}" style="width: 1200px; height: 100px; object-position: {{at}}">', { items: [{ photo }], data: at ? { at } : {} })).jpeg;
+  assert.deepEqual(await keep("top"), await plain("black"));
+  assert.deepEqual(await keep("50% 100%"), await plain("white"));
+  // a name that nothing fills is the middle, which has both
+  for (const color of ["black", "white"]) assert.notDeepEqual(await keep(), await plain(color));
+  assert.deepEqual(await keep(), await keep("center"));
+  await assert.rejects(keep("10px 5px"), /object-position: 10px should be a percentage/);
+});
+
 test("borders, shadows and transforms", async () => {
   const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
   const box = "position: absolute; left: 400px; top: 200px; width: 400px; height: 200px";

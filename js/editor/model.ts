@@ -37,16 +37,19 @@ export interface Moved { text: string; index: number }
 type Pairs = Record<string, string | null>;
 
 const NAME = /[\w-]*/y;
-const INHERITED = new Set<string>(["color", "font-size", "font-weight", "line-height", "text-align", "text-transform"]);
+const INHERITED = new Set<string>(["letter-spacing", "color", "font-size", "font-weight", "line-height", "text-align", "text-transform"]);
 const SIDES = ["top", "right", "bottom", "left"];
 const DEFAULTS: Record<string, string> = {
   "font-size": "32px", "line-height": "1.2", "text-align": "left", "text-transform": "none", "font-weight": "400", color: "var(--text)",
   background: "transparent", padding: "0", margin: "0", gap: "0", display: "block", "flex-direction": "row", "justify-content": "flex-start",
   "align-items": "stretch", position: "static", width: "auto", height: "auto", "border-radius": "0", overflow: "visible", flex: "0", "--dither": "none",
-  "--pattern": "none", border: "none", "box-shadow": "none", transform: "none",
+  "object-position": "50% 50%", "letter-spacing": "0", "--pattern": "none", border: "none", "box-shadow": "none", transform: "none",
 };
 const PROPERTIES = [...Object.keys(DEFAULTS), ...SIDES, "inset", "background-color", "line-clamp", "--min-font-size"];
-const ELEMENTS = ["body", "div", "section", "article", "header", "footer", "main", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "style", "hemog-wall"];
+const ELEMENTS = ["body", "div", "section", "article", "header", "footer", "main", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "span", "b", "strong", "style", "hemog-wall"];
+
+/** Whether an element is part of a line of text: it can look different, and that is all. */
+export const isInline = (node: { tag: string }) => ["span", "b", "strong"].includes(node.tag);
 
 const nameAt = (text: string, from: number) => {
   NAME.lastIndex = from;
@@ -196,6 +199,7 @@ export function parse(text: string): Model {
       if (last.tag === tag && last !== body) {
         Object.assign(last, { close: at, end });
         open.pop();
+        if (isInline(last)) open.at(-1)!.words += last.words;
       }
       at = end;
       continue;
@@ -258,7 +262,7 @@ export function valueOf(model: Model, node: Node, name: string): string {
   for (let at: Node | null = node; at; at = at.parent) {
     const own = given(model, at)[name];
     if (own) return own.value;
-    if (name === "font-weight" && /^h[1-6]$/.test(at.tag)) return "700";
+    if (name === "font-weight" && /^(h[1-6]|b|strong)$/.test(at.tag)) return "700";
     if (!INHERITED.has(name)) break;
   }
   return DEFAULTS[name] ?? "";
@@ -375,7 +379,7 @@ export const within = (node: Node, other: Node) => {
 
 /** Whether `node` may go "before", "after" or "inside" `target`. */
 export function canMove(node: Node, target: Node, where: Where) {
-  if (node.tag === "body" || within(target, node)) return false;
+  if (node.tag === "body" || isInline(node) || isInline(target) || within(target, node)) return false;
   const parent = where === "inside" ? target : target.parent;
   return Boolean(parent) && (where !== "inside" || takes(target)) && (node.tag !== "hemog-wall" || parent?.tag === "body");
 }
@@ -418,7 +422,7 @@ export function move(model: Model, node: Node, target: Node, where: Where): Move
 
 /** Another one of a node, right after it, with the same look. */
 export function duplicate(model: Model, node: Node): Moved {
-  if (["body", "hemog-wall"].includes(node.tag)) return { text: model.text, index: model.nodes.indexOf(node) };
+  if (["body", "hemog-wall"].includes(node.tag) || isInline(node)) return { text: model.text, index: model.nodes.indexOf(node) };
   return landed(insert(model, node, "after", flush(model.text, extent(model.text, node))));
 }
 
@@ -633,6 +637,7 @@ export const PIECES: Record<string, Piece> = {
 /** Adds a piece after `node`, or inside it when it is a box without words. */
 export function add(model: Model, what: string | (Piece & { as: string }), node?: Node) {
   const { text, nodes, styles } = model;
+  while (node && isInline(node)) node = node.parent!;
   const piece = typeof what === "string" ? PIECES[what] : what;
   const kind = typeof what === "string" ? what : what.as;
   const taken = new Set(nodes.flatMap(({ classes }) => classes).concat(model.rules.flatMap(({ selectors }) => selectors.flatMap(({ steps }) => steps.flatMap(({ classes }) => classes)))));

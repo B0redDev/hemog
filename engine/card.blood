@@ -88,11 +88,8 @@ priv fn parse(json: [u8], photos: [Part]) -> Card fails { BadInput } {
     }
 }
 
-priv fn face(input: [u8], part: Part) -> Font fails { BadInput } {
-    let data: Vec<u8> = Vec.with_capacity(part.to - part.from)
-    data.push_bytes(input[part.from..part.to])
-    Font.parse(move data)?
-}
+/// The brand's font as a .ttf, or nothing when it has none. Unpacking one takes long enough to do it once.
+priv fn brought(input: [u8], own: Part) -> Vec<u8> fails { BadInput } { if own.from == own.to { [] } else { opened(input[own.from..own.to])? } }
 
 /// A frame read and checked: what to draw, and where.
 pub struct Plan {
@@ -112,12 +109,12 @@ pub struct Plan {
 pub fn plan(input: [u8]) -> Plan fails { BadInput } {
     let parts = split(input)?
     let card = parse(input[parts[0].from..parts[0].to], parts.view_of()[5..])?
-    let faces = faces_of(input, parts[1], parts[2])?
+    let faces = faces_of(brought(input, parts[1])?, input, parts[2], 700.0)?
     hang(input, move parts, move card, move faces)
 }
 
-priv fn faces_of(input: [u8], own: Part, fallback: Part) -> Faces fails { BadInput } {
-    Faces { brand: if own.from == own.to { .None } else { .Some(face(input, own)?) }, fallback: face(input, fallback)? }
+priv fn faces_of(own: view Vec<u8>, input: [u8], fallback: Part, weight: f64) -> Faces fails { BadInput } {
+    Faces { brand: if own.len() == 0 { .None } else { .Some(Font.parse(own.to_owned(), weight)?) }, fallback: Font.parse(opened(input[fallback.from..fallback.to])?, weight)? }
 }
 
 priv fn hang(input: [u8], move parts: Vec<Part>, move card: Card, move faces: Faces) -> Plan {

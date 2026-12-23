@@ -14,7 +14,7 @@ const MAX_FILE = 1 << 20; // the engine takes 64 KB
 const MAX_IMAGE = 32 << 20;
 // the files of a design, named in the JSON beside it
 const PIECES = /^\/beside\/(font|fontRegular|logo|backdrop|photo)$/;
-const ENDINGS = ["ttf", "svg", "png", "jpg", "jpeg", "webp", "gif"];
+const ENDINGS = ["ttf", "woff", "woff2", "svg", "png", "jpg", "jpeg", "webp", "gif"];
 const ROOT = dirname(fileURLToPath(import.meta.url));
 // what the preview page is made of; one level deep and no leading dot, so nothing else can be named
 const SERVED = /^\/(core\.js|(preview|dist|templates)\/\w[\w.-]*)$/;

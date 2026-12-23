@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { apply, change, chosenNode, copy, drop, step } from "./actions.ts";
-import { type Node, describe, isFree, lift, settle, valueOf } from "./model.ts";
+import { type Node, describe, isFree, isInline, lift, settle, valueOf } from "./model.ts";
 import { boxes, state } from "./store.ts";
 
 type Pairs = Record<string, string | null>;
@@ -143,7 +143,39 @@ function Wall({ node }: { node: Node }) {
   );
 }
 
+/** Which part of a picture stays when it doesn't fit its box. */
+function Keep() {
+  const words: Record<string, number> = { left: 0, top: 0, center: 50, right: 100, bottom: 100 };
+  const [first = "50%", second] = now("object-position").split(/\s+/);
+  // `top` alone is about the other direction
+  const up = /^(top|bottom)$/.test(first);
+  const part = (value = "50%") => words[value] ?? parseFloat(value);
+  const [x, y] = up ? [part(second), part(first)] : [part(first), part(second)];
+  const keep = (x: number, y: number) => apply({ "object-position": x === 50 && y === 50 ? null : `${x}% ${y}%` });
+  const says = (n: number, low: string, high: string) => (n === 50 ? "the middle" : n === 0 ? low : n === 100 ? high : `${n}%`);
+  return (
+    <>
+      <Slider label="Keeps, across" control="keep x" min={0} max={100} value={x} says={says(x, "the left", "the right")} put={(x) => keep(x, y)} />
+      <Slider label="Keeps, up and down" control="keep y" min={0} max={100} value={y} says={says(y, "the top", "the bottom")} put={(y) => keep(x, y)} />
+    </>
+  );
+}
+
+/** A few words of a line that look different. */
+function Words() {
+  const heavy = ["700", "bold"].includes(now("font-weight"));
+  return (
+    <Section title="These words">
+      <Color label="Color" name="color" />
+      <Choice label="Weight" options={[["Regular", { "font-weight": "400" }, !heavy], ["Bold", { "font-weight": "700" }, heavy]]} />
+      <Pick label="Letters" name="text-transform" options={[["As written", "none"], ["CAPITALS", "uppercase"]]} />
+    </Section>
+  );
+}
+
 function Text() {
+  const spacing = now("letter-spacing");
+  const apart = spacing.endsWith("em") ? parseFloat(spacing) : (parseFloat(spacing) || 0) / parseFloat(now("font-size"));
   const clamp = now("line-clamp");
   const size = parseFloat(now("font-size"));
   const heavy = ["700", "bold"].includes(now("font-weight"));
@@ -153,6 +185,7 @@ function Text() {
       <Choice label="Lines at most" options={[["Any", { "line-clamp": null }, !clamp], ...["1", "2", "3", "4"].map((n): Option => [n, { "line-clamp": n }, clamp === n])]} />
       <Range label="Shrinks down to" name="--min-font-size" min={12} max={160} start={size} empty="never" />
       <Range label="Line spacing" name="line-height" min={0.9} max={1.8} step={0.05} unit="" />
+      <Slider label="Between letters" control="letter-spacing" min={-0.1} max={0.5} step={0.005} value={apart} says={apart ? `${+(apart * 100).toFixed(1)}%` : "as the font has it"} put={(n) => apply({ "letter-spacing": n ? `${+n.toFixed(3)}em` : null })} />
       <Color label="Color" name="color" />
       <Choice label="Weight" options={[["Regular", { "font-weight": "400" }, !heavy], ["Bold", { "font-weight": "700" }, heavy]]} />
       <Pick label="Align" name="text-align" options={[["Left", "left"], ["Center", "center"], ["Right", "right"]]} />
@@ -286,16 +319,16 @@ export function Controls() {
         <h2>{label}</h2>
         {node.parent && (
           <div class="acts">
-            {!wall && [act("↑", "Move up", () => step(-1)), act("↓", "Move down", () => step(1)), act("Duplicate", "Duplicate", copy)]}
+            {!wall && !isInline(node) && [act("↑", "Move up", () => step(-1)), act("↓", "Move down", () => step(1)), act("Duplicate", "Duplicate", copy)]}
             {act("Remove", "Remove", drop)}
           </div>
         )}
       </div>
-      {wall ? (
+      {isInline(node) ? <Words /> : wall ? (
         <Wall node={node} />
       ) : (
         <>
-          {image && <Section title="Picture"><Dots /></Section>}
+          {image && <Section title="Picture"><Keep /><Dots /></Section>}
           {node.words && <Text />}
           {!node.words && !image && <Inside />}
           {!image && (

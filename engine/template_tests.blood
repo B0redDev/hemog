@@ -82,8 +82,8 @@ priv fn boxes(html: str) -> Vec<(i64, i64, i64, i64)> needs { std.sys.Fs } fails
     let regular = std.sys.Fs.read("../python/hemog/fonts/Geist-Regular.ttf")?
     let bold = std.sys.Fs.read("../python/hemog/fonts/Geist-Bold.ttf")?
     let fonts = Fonts {
-        regular: Faces { brand: .None, fallback: Font.parse(move regular)? },
-        bold: Faces { brand: .None, fallback: Font.parse(move bold)? },
+        regular: Faces { brand: .None, fallback: Font.parse(move regular, 400.0)? },
+        bold: Faces { brand: .None, fallback: Font.parse(move bold, 700.0)? },
     }
     let doc = parse_html(html)?
     let styles = computed(doc, Palette { background: 0, text: WHITE, accent: WHITE })?

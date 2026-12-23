@@ -1,6 +1,6 @@
 namespace hemog
 
-/// A TrueType font. Of a variable font, the default instance; `CFF ` outlines are not supported.
+/// A TrueType font, at one weight when it has many. `CFF ` outlines are not supported.
 pub struct Font {
     priv data: Vec<u8>
     priv glyf: u64
@@ -10,6 +10,12 @@ pub struct Font {
     priv cmap: u64
     priv metrics: u64
     priv upm: f64
+    /// The tables of pairs of letters that go closer or further, each with the number of its lookup.
+    priv pairs: Vec<(u64, u64)>
+    /// Of a variable font: where its weight is on each axis, how its points move and how its widths change.
+    priv place: Vec<f64>
+    priv gvar: u64
+    priv hvar: u64
 }
 
 priv fn be16(d: [u8], at: u64) -> u64 { std.bytes.load_u16_be(d, at).to_u64() }
@@ -23,12 +29,13 @@ priv fn table(d: [u8], tag: [u8]) -> u64 fails { BadInput } {
         let at = 12 + i * 16
         if d[at..at + 4].eq(tag) { return be32(d, at + 8) }
     }
-    fail BadInput { reason: "a font needs TrueType outlines (.ttf)" }
+    fail BadInput { reason: "a font needs TrueType outlines (.ttf, .woff or .woff2)" }
 }
 
-pub fn Font.parse(move data: Vec<u8>) -> Font fails { BadInput } {
+/// `weight` is what a variable font is drawn at, 400 for regular and 700 for bold.
+pub fn Font.parse(move data: Vec<u8>, weight: f64) -> Font fails { BadInput } {
     let d = data.view_of()
-    if d.len() < 12 || be32(d, 0) != 0x00010000 { fail BadInput { reason: "a font needs TrueType outlines (.ttf)" } }
+    if d.len() < 12 || (be32(d, 0) != 0x00010000 && be32(d, 0) != 0x74727565) { fail BadInput { reason: "a font needs TrueType outlines (.ttf, .woff or .woff2)" } }
     let head = table(d, b"head")?
     let cmaps = table(d, b"cmap")?
     let cmap: u64 = 0
@@ -45,7 +52,133 @@ pub fn Font.parse(move data: Vec<u8>) -> Font fails { BadInput } {
     let metrics = be16(d, table(d, b"hhea")? + 34)
     let upm = be16(d, head + 18).to_f64()
     let long_loca = be16(d, head + 50) != 0
-    Font { data: move data, glyf, loca, long_loca, hmtx, cmap, metrics, upm }
+    let pairs = pairs_of(d)
+    let place = place_of(d, weight)
+    let (gvar, hvar): (u64, u64) = if place.len() > 0 { (table(d, b"gvar") ?? 0, table(d, b"HVAR") ?? 0) } else { (0, 0) }
+    Font { data: move data, glyf, loca, long_loca, hmtx, cmap, metrics, upm, pairs: move pairs, place: move place, gvar, hvar }
+}
+
+/// The pair adjustments that the `kern` feature of a font uses, or its older `kern` table, whose lookup is OLD.
+priv fn pairs_of(d: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let gpos = table(d, b"GPOS") ?? 0
+    if gpos > 0 {
+        let (features, lookups) = (gpos + be16(d, gpos + 6), gpos + be16(d, gpos + 8))
+        let used: Vec<u64> = []
+        for i in 0..be16(d, features) {
+            let at = features + 2 + i * 6
+            if !d[at..at + 4].eq(b"kern") { continue }
+            let feature = features + be16(d, at + 4)
+            for k in 0..be16(d, feature + 2) {
+                let lookup = be16(d, feature + 4 + k * 2)
+                let known = false
+                for one in used { known = known || one == lookup }
+                if !known { used.push(lookup) }
+            }
+        }
+        used.sort()
+        for n in used {
+            let lookup = lookups + be16(d, lookups + 2 + n * 2)
+            for k in 0..be16(d, lookup + 4) {
+                let sub = lookup + be16(d, lookup + 6 + k * 2)
+                let kind = be16(d, lookup)
+                if kind == 9 {
+                    kind = be16(d, sub + 2)
+                    sub += be32(d, sub + 4)
+                }
+                if kind == 2 { out.push((n, sub)) }
+            }
+        }
+    }
+    let old = table(d, b"kern") ?? 0
+    // horizontal, and sorted pairs
+    if out.len() == 0 && old > 0 && be16(d, old) == 0 && be16(d, old + 2) > 0 && be16(d, old + 8) & 0xff01 == 1 { out.push((OLD, old + 4)) }
+    out
+}
+
+const OLD: u64 = 65_536
+
+/// The place of a glyph in a coverage table.
+priv fn covered(d: [u8], at: u64, g: u64) -> Option<u64> {
+    let ranges = be16(d, at) == 2
+    let (low, high): (u64, u64) = (0, be16(d, at + 2))
+    while low < high {
+        let middle = (low + high) / 2
+        let one = at + 4 + middle * (if ranges { 6 } else { 2 })
+        let (from, to) = (be16(d, one), if ranges { be16(d, one + 2) } else { be16(d, one) })
+        if g < from { high = middle } else if g > to { low = middle + 1 }
+        else { return .Some(if ranges { be16(d, one + 4) + g - from } else { middle }) }
+    }
+    .None
+}
+
+priv fn class_of(d: [u8], at: u64, g: u64) -> u64 {
+    if be16(d, at) == 1 {
+        let first = be16(d, at + 2)
+        return if g >= first && g - first < be16(d, at + 4) { be16(d, at + 6 + (g - first) * 2) } else { 0 }
+    }
+    let (low, high): (u64, u64) = (0, be16(d, at + 2))
+    while low < high {
+        let middle = (low + high) / 2
+        let one = at + 4 + middle * 6
+        if g < be16(d, one) { high = middle } else if g > be16(d, one + 2) { low = middle + 1 } else { return be16(d, one + 4) }
+    }
+    0
+}
+
+/// How much closer, or further, a font wants two glyphs, in its units.
+priv fn Font.kern(f: view Font, a: u64, b: u64) -> i64 {
+    let d = f.data.view_of()
+    let total: i64 = 0
+    // in a lookup, the first table that has the pair is the one that counts
+    let done: u64 = OLD + 1
+    for (lookup, at) in f.pairs {
+        if lookup == done { continue }
+        if lookup == OLD {
+            let (low, high): (u64, u64) = (0, be16(d, at + 6))
+            let pair = a * 65_536 + b
+            while low < high {
+                let middle = (low + high) / 2
+                let one = at + 14 + middle * 6
+                if pair < be32(d, one) { high = middle } else if pair > be32(d, one) { low = middle + 1 } else { return be16s(d, one + 4) }
+            }
+            continue
+        }
+        let .Some(place) = covered(d, at + be16(d, at + 2), a) else { continue }
+        // of the values that a pair has, the one that moves what comes after the first
+        let (first, second) = (be16(d, at + 4), be16(d, at + 6))
+        let size = (first.popcount() + second.popcount()) * 2
+        let value = (first & 3).popcount() * 2
+        if be16(d, at) == 1 {
+            let set = at + be16(d, at + 10 + place * 2)
+            let (low, high): (u64, u64) = (0, be16(d, set))
+            while low < high {
+                let middle = (low + high) / 2
+                let one = set + 2 + middle * (2 + size)
+                if b < be16(d, one) { high = middle } else if b > be16(d, one) { low = middle + 1 } else {
+                    if first & 4 != 0 { total += be16s(d, one + 2 + value) }
+                    done = lookup
+                    break
+                }
+            }
+        } else {
+            let one = at + 16 + (class_of(d, at + be16(d, at + 8), a) * be16(d, at + 14) + class_of(d, at + be16(d, at + 10), b)) * size
+            if first & 4 != 0 { total += be16s(d, one + value) }
+            done = lookup
+        }
+    }
+    total
+}
+
+/// How much closer two characters go, in pixels, when they are of the same font.
+pub fn Faces.kern(f: view Faces, a: u32, b: u32, size: f64) -> f64 {
+    if f.brand is .Some(own) {
+        let (first, second) = (glyph(own, a), glyph(own, b))
+        if first != 0 && second != 0 { return own.kern(first, second).to_f64() * size / own.upm }
+        if first != 0 || second != 0 { return 0.0 }
+    }
+    let (first, second) = (glyph(f.fallback, a), glyph(f.fallback, b))
+    if first == 0 || second == 0 { 0.0 } else { f.fallback.kern(first, second).to_f64() * size / f.fallback.upm }
 }
 
 /// The glyph of a character, 0 when the font has none.
@@ -119,7 +252,7 @@ priv fn trace(f: view Font, g: u64, tf: svg.Transform, depth: u64, mut path: svg
     let d = f.data.view_of()
     let contours = be16s(d, at)
     if contours < 0 {
-        if depth < 6 { compose(f, at + 10, tf, depth, mut path) }
+        if depth < 6 { compose(f, g, at + 10, tf, depth, mut path) }
         return
     }
     if contours == 0 { return }
@@ -142,8 +275,13 @@ priv fn trace(f: view Font, g: u64, tf: svg.Transform, depth: u64, mut path: svg
     p = coords(d, flags, p, 2, 16, mut xs)
     let _ = coords(d, flags, p, 4, 32, mut ys)
     let pts: Vec<Pt> = Vec.with_capacity(n)
+    let (dx, dy): (Vec<f64>, Vec<f64>) = if f.gvar == 0 { ([], []) } else {
+        let ends = [be16(d, at + 10 + i * 2) for i in 0..nc]
+        let (across, up): (Vec<f64>, Vec<f64>) = ([x.to_f64() for x in xs], [y.to_f64() for y in ys])
+        f.moves(g, across, up, ends)
+    }
     for i in 0..n {
-        let q = tf.apply(xs[i].to_f64(), ys[i].to_f64())
+        let q = if f.gvar == 0 { tf.apply(xs[i].to_f64(), ys[i].to_f64()) } else { tf.apply(xs[i].to_f64() + dx[i], ys[i].to_f64() + dy[i]) }
         pts.push(Pt { x: q.x, y: q.y, on: flags[i] & 1 != 0 })
     }
     let first: u64 = 0
@@ -157,9 +295,23 @@ priv fn trace(f: view Font, g: u64, tf: svg.Transform, depth: u64, mut path: svg
 priv fn f2dot14(d: [u8], at: u64) -> f64 { be16s(d, at).to_f64() / 16384.0 }
 
 /// A glyph made of others, such as an accented letter.
-priv fn compose(f: view Font, at_in: u64, tf: svg.Transform, depth: u64, mut path: svg.PathBuf) {
+priv fn compose(f: view Font, of: u64, at_in: u64, tf: svg.Transform, depth: u64, mut path: svg.PathBuf) {
     let d = f.data.view_of()
     let at = at_in
+    let moves: (Vec<f64>, Vec<f64>) = ([], [])
+    if f.gvar > 0 {
+        let (n, one): (u64, u64) = (0, at_in)
+        loop {
+            let flags = be16(d, one)
+            n += 1
+            one += 4 + (if flags & 1 != 0 { 4 } else { 2 }) + (if flags & 8 != 0 { 2 } else if flags & 0x40 != 0 { 4 } else if flags & 0x80 != 0 { 8 } else { 0 })
+            if flags & 0x20 == 0 { break }
+        }
+        let still: Vec<f64> = Vec.filled(n, 0.0)
+        let whole: Vec<u64> = []
+        moves = f.moves(of, still, still, whole)
+    }
+    let k: u64 = 0
     loop {
         let flags = be16(d, at)
         let part = be16(d, at + 2)
@@ -185,7 +337,9 @@ priv fn compose(f: view Font, at_in: u64, tf: svg.Transform, depth: u64, mut pat
         }
         // without ARGS_ARE_XY the arguments are point numbers to align: rare, left at the origin
         let xy = flags & 2 != 0
-        let inner = svg.Transform { a, b, c, d: e, e: if xy { dx.to_f64() } else { 0.0 }, f: if xy { dy.to_f64() } else { 0.0 } }
+        let (mx, my): (f64, f64) = if f.gvar > 0 { (moves.0[k], moves.1[k]) } else { (0.0, 0.0) }
+        k += 1
+        let inner = svg.Transform { a, b, c, d: e, e: if xy { dx.to_f64() + mx } else { 0.0 }, f: if xy { dy.to_f64() + my } else { 0.0 } }
         trace(f, part, svg.tf_mul(tf, inner), depth + 1, mut path)
         if flags & 0x20 == 0 { break }
     }
@@ -219,7 +373,8 @@ priv fn contour(pts: [Pt], mut path: svg.PathBuf) {
 pub struct Faces { pub brand: Option<Font>, pub fallback: Font }
 
 priv fn Font.advance(f: view Font, g: u64, size: f64) -> f64 {
-    be16(f.data.view_of(), f.hmtx + std.num.min<u64>(g, f.metrics - 1) * 4).to_f64() * size / f.upm
+    let own = be16(f.data.view_of(), f.hmtx + std.num.min<u64>(g, f.metrics - 1) * 4).to_f64()
+    (if f.hvar == 0 { own } else { own + f.wider(g) }) * size / f.upm
 }
 
 pub fn Faces.advance(f: view Faces, c: u32, size: f64) -> f64 {
@@ -235,7 +390,7 @@ pub fn Faces.advance(f: view Faces, c: u32, size: f64) -> f64 {
 pub fn Faces.lacking(f: view Faces, s: str, mut lost: str) {
     for c in s.chars() {
         // spaces, joiners and variation selectors draw nothing in any font
-        if c <= 0x20 || c == 0xa0 || c == 0xad || (c >= 0x2000 && c <= 0x200f) || (c >= 0x2028 && c <= 0x202f) || (c >= 0x2060 && c <= 0x206f) || c == 0x3000 || c == 0xfeff || (c >= 0xfe00 && c <= 0xfe0f) { continue }
+        if is_mark(c) || c <= 0x20 || c == 0xa0 || c == 0xad || (c >= 0x2000 && c <= 0x200f) || (c >= 0x2028 && c <= 0x202f) || (c >= 0x2060 && c <= 0x206f) || c == 0x3000 || c == 0xfeff || (c >= 0xfe00 && c <= 0xfe0f) { continue }
         if f.brand is .Some(own) && glyph(own, c) != 0 { continue }
         if glyph(f.fallback, c) != 0 { continue }
         let one = ""
@@ -245,12 +400,6 @@ pub fn Faces.lacking(f: view Faces, s: str, mut lost: str) {
 }
 
 pub fn no_font(lost: str) -> str { "no font has $lost: a brand font that has them would draw them" }
-
-pub fn Faces.width(f: view Faces, s: str, size: f64) -> f64 {
-    let w: f64 = 0.0
-    for c in s.chars() { w += f.advance(c, size) }
-    w
-}
 
 priv fn Font.draw(f: view Font, g: u64, x: f64, y: f64, size: f64, mut path: svg.PathBuf) {
     let k = size / f.upm

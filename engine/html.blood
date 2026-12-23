@@ -256,6 +256,44 @@ priv fn is_box(tag: str) -> bool {
     }
 }
 
+/// Whether an element is part of a line of text.
+pub fn is_inline(tag: str) -> bool { tag == "span" || tag == "b" || tag == "strong" }
+
+/// Adds text to a line as HTML does: runs of white space are one space, and none starts it.
+priv fn flow_in(mut line: str, piece: str) {
+    let space = true
+    for c in line.chars() { if !is_mark(c) { space = c == ' ' } }
+    for c in piece.chars() {
+        // letters of nobody's, that we give a meaning to
+        if is_mark(c) { continue }
+        let white = c < 0x80 && std.text.is_ascii_space(c.to_u8())
+        if white && space { continue }
+        line.push_scalar(if white { ' ' } else { c })
+        space = white
+    }
+}
+
+/// A line that ends here loses its last space; without letters it is empty.
+priv fn end_line(mut nodes: Vec<Node>, line: Option<u64>) {
+    let .Some(i) = line else { return }
+    let (n, last): (u64, u64) = (0, 0)
+    let any = false
+    for c in nodes[i].text.chars() {
+        n += 1
+        if is_mark(c) { continue }
+        if c != ' ' { any = true }
+        last = if c == ' ' { n } else { 0 }
+    }
+    if last == 0 && any { return }
+    let out = ""
+    let k: u64 = 0
+    for c in nodes[i].text.chars() {
+        k += 1
+        if any && k != last { out.push_scalar(c) }
+    }
+    nodes[i].text = move out
+}
+
 priv fn is_name(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '-' || c == '_' }
 
 /// The end of the name that starts at `from`.
@@ -362,13 +400,16 @@ pub fn parse_html(html: str) -> Doc fails { BadInput } {
     let css = ""
     let walls: u64 = 0
     let open: Vec<u64> = [0]
+    // the text being read, which goes on after a span
+    let line: Option<u64> = .None
     let at: u64 = 0
     while at < end {
         if d[at] != '<' {
             let stop = std.bytes.find_byte(d, at, end, '<')
-            let text = spaced(unescaped(html[at..stop]))
+            let text = unescaped(html[at..stop])
             at = stop
-            if !text.is_empty() { let _ = add_node(mut nodes, Node { text: move text }, open[open.len() - 1])? }
+            if line is .None && !spaced(text).is_empty() { line = .Some(add_node(mut nodes, Node {}, open[open.len() - 1])?) }
+            if line is .Some(i) { flow_in(mut nodes[i].text, text) }
             continue
         }
         if html.matches_at(at, "<!--") {
@@ -391,6 +432,13 @@ pub fn parse_html(html: str) -> Doc fails { BadInput } {
             let last = open[open.len() - 1]
             if last == 0 || nodes[last].tag != tag { fail BadInput { reason: "</$tag> closes nothing, or not what was opened last" } }
             open.truncate(open.len() - 1)
+            if is_inline(tag) {
+                let up = open[open.len() - 1]
+                if line is .Some(i) { nodes[i].text.push_scalar(MARK | (if is_inline(nodes[up].tag) { up } else { i }).to_u32()) }
+            } else {
+                end_line(mut nodes, line)
+                line = .None
+            }
             continue
         }
         if tag == "body" {
@@ -400,7 +448,9 @@ pub fn parse_html(html: str) -> Doc fails { BadInput } {
         }
         let node = Node { tag: tag.clone() }
         let wall = tag == "hemog-wall"
-        if tag != "style" && tag != "img" && !wall && !is_box(tag) { fail BadInput { reason: "unsupported element: <$tag>" } }
+        let within = nodes[open[open.len() - 1]].tag.clone()
+        if is_inline(within) && tag != "style" && !is_inline(tag) { fail BadInput { reason: "<$tag> can't go inside a <$within>, which is part of a line of text" } }
+        if tag != "style" && tag != "img" && !wall && !is_box(tag) && !is_inline(tag) { fail BadInput { reason: "unsupported element: <$tag>" } }
         at = read_attributes(html, stop, mut node)?
         if tag == "style" {
             let close = std.bytes.find(d, at, end, b"</style")
@@ -410,6 +460,18 @@ pub fn parse_html(html: str) -> Doc fails { BadInput } {
             at = std.num.min<u64>(std.bytes.find_byte(d, close, end, '>') + 1, end)
             continue
         }
+        if is_inline(tag) {
+            if line is .None { line = .Some(add_node(mut nodes, Node {}, open[open.len() - 1])?) }
+            let i = nodes.len()
+            if i >= MAX_NODES || open.len() >= MAX_DEPTH { fail BadInput { reason: "too many elements, or too deep" } }
+            node.parent = open[open.len() - 1]
+            nodes.push(move node)
+            if line is .Some(k) { nodes[k].text.push_scalar(MARK | i.to_u32()) }
+            open.push(i)
+            continue
+        }
+        end_line(mut nodes, line)
+        line = .None
         if wall {
             walls += 1
             if open.len() > 1 || walls > 1 { fail BadInput { reason: "<hemog-wall> goes directly inside the body, once" } }
@@ -420,5 +482,6 @@ pub fn parse_html(html: str) -> Doc fails { BadInput } {
         open.push(i)
     }
     if open.len() > 1 { fail BadInput { reason: "<${nodes[open[open.len() - 1]].tag}> is never closed" } }
+    end_line(mut nodes, line)
     Doc { nodes: move nodes, css: move css }
 }

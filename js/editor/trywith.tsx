@@ -26,6 +26,7 @@ function give({ name, each }: Pick<Name, "name" | "each">, value: unknown) {
   put(each ? { items: items.map((item) => write(item, name, value)) } : { data: write(data, name, value) });
 }
 
+const FONTS = ".ttf,.woff,.woff2";
 const IMAGES = ".svg,.png,.jpg,.jpeg,.webp,.gif";
 const bytesOf = async (files: FileList | null) => (files?.[0] ? new Uint8Array(await files[0].arrayBuffer()) : undefined);
 
@@ -179,7 +180,8 @@ export function TryWith() {
           ))}
         </div>
         <File label="Logo" name="logo" accept={IMAGES} />
-        <File label="Bold font (.ttf)" name="font" accept=".ttf,font/ttf" />
+        <File label="Bold font, or one with every weight" name="font" accept={FONTS} />
+        <File label="Regular font" name="fontRegular" accept={FONTS} />
       </fieldset>
       <button type="button" id="samples" onClick={reset}>Back to the samples</button>
       <p class="hint">{live ? "All of this is saved beside the template, in the JSON file of the same name. " : ""}Your files stay on this computer: nothing is uploaded.</p>

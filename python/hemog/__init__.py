@@ -41,7 +41,7 @@ class Brand:
     background: str = "#0b0b0b"
     text: str = "#f5f5f5"
     accent: str = "#d90429"
-    font: bytes = field(default=b"", repr=False)  # a static TrueType font, ideally bold
+    font: bytes = field(default=b"", repr=False)  # a .ttf, .woff or .woff2: bold, or variable, drawn at each weight
     logo: bytes = field(default=b"", repr=False)  # SVG, PNG, WebP or JPEG, drawn up to 520×64
     backdrop: bytes = field(default=b"", repr=False)  # an image behind everything, 1200×630
     font_regular: bytes = field(default=b"", repr=False)  # for a template's regular text; `font` is the bold one

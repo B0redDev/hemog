@@ -51,12 +51,12 @@ priv fn natural(file: [u8]) -> Size fails { image.Error, svg.Error } {
 }
 
 /// Decodes any image to cover w × h.
-priv fn drawn(file: [u8], w: u32, h: u32) -> image.Image fails { image.Error, svg.Error } {
-    if !is_svg(file) { return cover_clear(file, w, h)? }
+priv fn drawn(file: [u8], w: u32, h: u32, at: (f64, f64)) -> image.Image fails { image.Error, svg.Error } {
+    if !is_svg(file) { return cover_clear(file, w, h, at)? }
     let size = natural(file)?
     let k = std.f64.max(w.to_f64() / size.w, h.to_f64() / size.h)
     let whole = svg.render(file, std.f64.max(1.0, (size.w * k).round()).to_u64(), std.f64.max(1.0, (size.h * k).round()).to_u64())?
-    crop(image.Image { w: whole.width.to_u32(), h: whole.height.to_u32(), pixels: move whole.pixels }, w, h)?
+    crop(image.Image { w: whole.width.to_u32(), h: whole.height.to_u32(), pixels: move whole.pixels }, w, h, at)?
 }
 
 /// What every template can show, as JSON. An item keeps whatever else it has in the card's own JSON.
@@ -84,6 +84,25 @@ priv fn basics(card: view Card, json: [u8], input: [u8], parts: view Vec<Part>) 
     "{\"title\":${std.json.encode(card.title)},\"cover\":\"$cover\",\"logo\":\"$logo\",\"backdrop\":\"$backdrop\",\"items\":[$list]}"
 }
 
+/// A text in the letters of its style, and those of the spans in it, whose marks also get to say if they change weight.
+priv fn voiced(text: str, styles: view Vec<Style>, i: u64) -> str {
+    let out = ""
+    let part = ""
+    let now = i
+    for c in text.chars() {
+        if !is_mark(c) {
+            part.push_scalar(c)
+            continue
+        }
+        out.push(if styles[now].upper { part.upper() } else { part.clone() })
+        part = ""
+        now = (c - MARK).to_u64()
+        out.push_scalar(c | (if styles[now].bold != styles[i].bold { OTHER } else { 0 }))
+    }
+    out.push(if styles[now].upper { part.upper() } else { part.clone() })
+    out
+}
+
 /// Reads and places everything of a frame that has a template. None when it has none.
 pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
     let parts = split(input)?
@@ -102,8 +121,8 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
         BadInput { reason } => fail BadInput { reason }
     }
     let card = parse(json, parts.view_of()[FIXED..])?
-    let own = if parts[5].from == parts[5].to { parts[1] } else { parts[5] }
-    let fonts = Fonts { regular: faces_of(input, own, parts[6])?, bold: faces_of(input, parts[1], parts[2])? }
+    let (light, heavy) = (brought(input, parts[5])?, brought(input, parts[1])?)
+    let fonts = Fonts { regular: faces_of(if light.len() == 0 { heavy } else { light }, input, parts[6], 400.0)?, bold: faces_of(heavy, input, parts[2], 700.0)? }
     let doc = parse_html(html)?
     let styles = computed(doc, Palette { background: card.background, text: card.text, accent: card.accent })?
     let complete = true
@@ -113,7 +132,7 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
     let sizes: Vec<Size> = []
     let wall: Option<Plan> = .None
     for i in 0..doc.nodes.len() {
-        if styles[i].upper { doc.nodes[i].text = doc.nodes[i].text.upper() }
+        if doc.nodes[i].tag.is_empty() { doc.nodes[i].text = voiced(doc.nodes[i].text, styles, i) }
         let size = Size {}
         let src = doc.nodes[i].src.clone()
         if !src.is_empty() {
@@ -136,7 +155,7 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
         if doc.nodes[i].tag == "hemog-wall" {
             let shown = card.clone()
             shown.landscape = doc.nodes[i].shape == "landscape"
-            let hung = hang(input, parts.clone(), move shown, faces_of(input, parts[1], parts[2])?)
+            let hung = hang(input, parts.clone(), move shown, faces_of(heavy, input, parts[2], 700.0)?)
             let own = styles[i].background
             hung.dots = Dots { cell: styles[i].dither, ink: styles[i].color | 0xff000000, ground: if own >> 24 == 255 { own } else { card.background } }
             if hung.places.len() > 0 { wall = .Some(move hung) }
@@ -191,7 +210,7 @@ pub fn Scene.boxes(s: view Scene) -> str {
     let out = ""
     for i in 0..s.spots.len() {
         let node = s.doc.nodes[i]
-        if node.mark.is_empty() { continue }
+        if node.mark.is_empty() || is_inline(node.tag) { continue }
         let (x, y, w, h) = snapped(s.spots[i])
         // the wall takes no room: it is behind the whole card
         if node.tag == "hemog-wall" {
@@ -222,7 +241,7 @@ pub fn Scene.picture(s: view Scene, input: [u8], k: u64) -> Option<image.Image> 
     let (_, _, w, h) = snapped(s.spots[i])
     try {
         let part = source(s.doc.nodes[i].src, s.card, s.parts)?
-        .Some(drawn(input[part.from..part.to], w.to_u32(), h.to_u32())?)
+        .Some(drawn(input[part.from..part.to], w.to_u32(), h.to_u32(), s.styles[i].focus)?)
     } catch { _ => .None }
 }
 
@@ -564,23 +583,35 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
             }
         }
         if spot.lines.len() == 0 { continue }
-        let faces = s.fonts.of(style)
+        let (faces, other) = (s.fonts.of(style), s.fonts.other(style))
         let placed: Vec<(f64, f64, f64)> = []
         let leading = spot.size * style.line_height
         let (up, down) = faces.extent(spot.size)
-        let path = svg.path_buf_new(256)
+        // the letters of each color, in the order in which they come
+        let inks: Vec<(u32, svg.PathBuf)> = [(style.color, svg.path_buf_new(256))]
         for k in 0..spot.lines.len() {
-            let (off, _) = spread(style.text_align, spot.w - faces.width(spot.lines[k], spot.size), 1)
+            let long = width(spot.lines[k], faces, other, spot.size, style.spacing)
+            let (off, _) = spread(style.text_align, spot.w - long, 1)
             let baseline = (spot.y + leading * k.to_f64() + (leading - up - down) / 2.0 + up).round()
             let at = spot.x + off
-            placed.push((at, baseline, faces.width(spot.lines[k], spot.size)))
+            placed.push((at, baseline, long))
+            let pen = Pen {}
+            let ink: u64 = 0
             for c in spot.lines[k].chars() {
-                faces.outline(c, at, baseline, spot.size, mut path)
-                at += faces.advance(c, spot.size)
+                let (near, w) = pen.step(faces, other, c, spot.size, style.spacing)
+                if is_mark(c) {
+                    let color = s.styles[(c & 0xfff).to_u64()].color
+                    ink = inks.len()
+                    for n in 0..inks.len() { if inks[n].0 == color { ink = n } }
+                    if ink == inks.len() { inks.push((color, svg.path_buf_new(64))) }
+                    continue
+                }
+                if pen.other { other.outline(c, at + near, baseline, spot.size, mut inks[ink].1) } else { faces.outline(c, at + near, baseline, spot.size, mut inks[ink].1) }
+                at += near + w
             }
         }
-        if s.card.review { review.text(i, s.doc.nodes[i].text, spot, placed, faces.caps(spot.size), style.color, sheet.canvas.pixels, plane) }
-        fill_path(mut sheet, plane.path(move path), style.color, masks[within])
+        if s.card.review { review.text(i, s.doc.nodes[i].text, spot, placed, faces.caps(spot.size), inks[0].0, sheet.canvas.pixels, plane) }
+        for n in 0..inks.len() { fill_path(mut sheet, plane.path(inks[n].1.clone()), inks[n].0, masks[within]) }
     }
     let notes = s.notes.clone()
     for note in review.notes { notes.push(note.clone()) }

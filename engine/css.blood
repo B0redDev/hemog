@@ -122,6 +122,28 @@ priv fn four(name: str, value: str, low: f64) -> [f64; 4] fails { BadInput } {
     }
 }
 
+/// Reads `50% 20%`, `top`, `left bottom`: across and down, from 0 to 1.
+priv fn focus_of(value: str) -> (f64, f64) fails { BadInput } {
+    let (x, y): (f64, f64) = (0.5, 0.5)
+    let all = value.split_whitespace()
+    if all.len() == 0 || all.len() > 2 { fail BadInput { reason: "object-position: $value: write how far across and how far down, such as 50% 20%, or top" } }
+    for i in 0..all.len() {
+        match all[i] {
+            "center" => {}
+            "left" => x = 0.0,
+            "right" => x = 1.0,
+            "top" => y = 0.0,
+            "bottom" => y = 1.0,
+            _ => {
+                let .Some(digits) = (try all[i].strip_suffix("%")).ok() else { fail BadInput { reason: "object-position: ${all[i]} should be a percentage, such as 20%, or left, right, top or bottom" } }
+                let part = number("object-position", digits, 0.0, 100.0)? / 100.0
+                if i == 0 { x = part } else { y = part }
+            }
+        }
+    }
+    (x, y)
+}
+
 priv fn offset(name: str, value: str) -> Length fails { BadInput } {
     if value == "auto" { .Auto } else { .Px(pixels(name, value, -4000.0)?) }
 }
@@ -324,6 +346,12 @@ priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadIn
         "--dither" => s.dither = if value == "none" { 0 } else { number(name, (try value.strip_suffix("px")).ok() ?? value, 2.0, 40.0)?.round().to_u64() },
         "--pattern" => s.pattern = pattern_of(value, palette)?,
         "border-radius" => s.radius = length(name, value)?,
+        "object-position" => s.focus = focus_of(value)?,
+        "letter-spacing" => {
+            let em = (try value.strip_suffix("em")).ok()
+            s.raw = em is .None
+            s.spacing = if em is .Some(digits) { number(name, digits, -0.5, 5.0)? } else if value == "normal" { 0.0 } else { pixels(name, value, -200.0)? }
+        }
         "border" if value == "none" || value == "0" => s.border = 0.0,
         "border" => {
             let all = words(value)
@@ -462,6 +490,13 @@ priv fn leads(steps: view Vec<Compound>, n: u64, doc: view Doc, i: u64) -> bool 
     false
 }
 
+/// What is inside a line of text can only look different: it takes no room of its own.
+priv fn in_line(tag: str, name: str) fails { BadInput } {
+    if is_inline(tag) && name != "color" && name != "font-weight" && name != "text-transform" {
+        fail BadInput { reason: "$name: a <$tag> is part of a line: it takes color, font-weight and text-transform" }
+    }
+}
+
 priv fn is_heading(tag: str) -> bool { tag.len() == 2 && tag.starts_with("h") }
 
 /// The style of every node.
@@ -485,7 +520,7 @@ pub fn computed(doc: view Doc, palette: Palette) -> Vec<Style> fails { BadInput 
             let above = out[node.parent]
             s = Style {
                 color: above.color, font_size: above.font_size, line_height: above.line_height, text_align: above.text_align,
-                bold: above.bold || is_heading(node.tag), upper: above.upper,
+                bold: above.bold || is_heading(node.tag) || node.tag == "b" || node.tag == "strong", upper: above.upper, spacing: above.spacing,
             }
             // the text of an element is a node of its own
             if node.tag.is_empty() {
@@ -496,9 +531,19 @@ pub fn computed(doc: view Doc, palette: Palette) -> Vec<Style> fails { BadInput 
         if !node.tag.is_empty() {
             for k in order {
                 if !leads(sheet[k].steps, sheet[k].steps.len(), doc, i) { continue }
-                for d in sheet[k].body { apply(mut s, d, palette)? }
+                for d in sheet[k].body {
+                    in_line(node.tag, d.name)?
+                    apply(mut s, d, palette)?
+                }
             }
-            for d in declarations(node.style)? { apply(mut s, d, palette)? }
+            for d in declarations(node.style)? {
+                // a placeholder that nothing fills leaves what the rules say
+                if d.value.is_empty() { continue }
+                in_line(node.tag, d.name)?
+                apply(mut s, d, palette)?
+            }
+            if s.raw { s.spacing = s.spacing / s.font_size }
+            s.raw = false
         }
         for k in 0..4u64 { s.padding[k] = s.padding[k] + s.border }
         // what is absolute inside turns with it

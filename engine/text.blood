@@ -11,49 +11,114 @@ pub fn Sheet.fill(mut s: Sheet, path: svg.PathBuf, color: u32) {
     svg.raster_fill_solid(mut s.canvas, path, svg.tf_identity(), .NonZero, color, mut s.scratch)
 }
 
+/// A letter that nobody uses, and that says which style the ones after it have: the number of a node, and whether that
+/// is of the other weight than the text it is in.
+pub const MARK: u32 = 0x10e000
+pub const OTHER: u32 = 0x1000
+
+pub fn is_mark(c: u32) -> bool { c >= MARK && c < 0x110000 }
+
+/// How a line goes on: in which weight it is, and the letter before.
+@derive(Copy)
+pub struct Pen { pub other: bool = false, last: u32 = 0 }
+
+/// How far a letter is from the one before it, usually 0 or less, and how much room it takes. `more` is what is added
+/// after each letter, as a part of the size.
+pub fn Pen.step(mut p: Pen, faces: view Faces, other: view Faces, c: u32, size: f64, more: f64) -> (f64, f64) {
+    if is_mark(c) {
+        let now = c & OTHER != 0
+        if now != p.other { p.last = 0 }
+        p.other = now
+        return (0.0, 0.0)
+    }
+    let w = if p.other { other.advance(c, size) } else { faces.advance(c, size) }
+    let near = if p.last == 0 { 0.0 } else if p.other { other.kern(p.last, c, size) } else { faces.kern(p.last, c, size) }
+    p.last = c
+    (near, if w > 0.0 { w + more * size } else { 0.0 })
+}
+
+pub fn width(s: str, faces: view Faces, other: view Faces, size: f64, more: f64) -> f64 {
+    let pen = Pen {}
+    let sum: f64 = 0.0
+    for c in s.chars() {
+        let (near, w) = pen.step(faces, other, c, size, more)
+        sum += near + w
+    }
+    sum
+}
+
 /// Writes a line with the top of its capitals at `y`.
 pub fn Sheet.text(mut s: Sheet, faces: view Faces, x: f64, y: i64, line: str, size: f64, color: u32) {
     let path = svg.path_buf_new(line.len() * 24)
     let baseline = y.to_f64() + faces.caps(size).round()
     let at = x
+    let pen = Pen {}
     for c in line.chars() {
-        faces.outline(c, at, baseline, size, mut path)
-        at += faces.advance(c, size)
+        let (near, w) = pen.step(faces, faces, c, size, 0.0)
+        faces.outline(c, at + near, baseline, size, mut path)
+        at += near + w
     }
     s.fill(path, color)
 }
 
 /// Breaks `value` into lines at most `max` wide: at spaces, inside a word only when it's too long.
-pub fn wrap(value: str, faces: view Faces, size: f64, max: f64) -> Vec<str> {
+pub fn wrap(value: str, faces: view Faces, other: view Faces, size: f64, more: f64, max: f64) -> Vec<str> {
     let lines: Vec<str> = []
     let line = ""
     let used: f64 = 0.0
-    let space = faces.advance(' ', size)
+    let pen = Pen {}
+    let any = false
+    // a line that starts in the middle of a span says so again
+    let mark: u32 = 0
     let flat = value.replace("\n", " ")
     for word in flat.trim().split(" ") {
         if word.is_empty() { continue }
-        if !line.is_empty() {
-            if used + space + faces.width(word, size) > max {
+        if any {
+            let ahead = pen
+            let (near, space) = ahead.step(faces, other, ' ', size, more)
+            let long = near + space
+            for c in word.chars() {
+                let (a, b) = ahead.step(faces, other, c, size, more)
+                long += a + b
+            }
+            if used + long > max {
                 lines.push(move line)
                 line = ""
+                if mark != 0 { line.push_scalar(mark) }
                 used = 0.0
+                pen = Pen { other: pen.other }
+                any = false
             } else {
                 line.push(" ")
-                used += space
+                let (a, b) = pen.step(faces, other, ' ', size, more)
+                used += a + b
             }
         }
         for c in word.chars() {
-            let w = faces.advance(c, size)
-            if !line.is_empty() && used + w > max {
+            if is_mark(c) {
+                mark = 0u32 | c
+                let _ = pen.step(faces, other, c, size, more)
+                line.push_scalar(c)
+                continue
+            }
+            let before = pen
+            let (near, own) = pen.step(faces, other, c, size, more)
+            let w = near + own
+            if any && used + w > max {
                 lines.push(move line)
                 line = ""
+                if mark != 0 { line.push_scalar(mark) }
                 used = 0.0
+                pen = Pen { other: before.other }
+                let (_, alone) = pen.step(faces, other, c, size, more)
+                w = alone
             }
-            line.push_char(c)
+            line.push_scalar(c)
             used += w
+            any = true
         }
     }
-    if !line.is_empty() { lines.push(move line) }
+    if any { lines.push(move line) }
     lines
 }
 
@@ -65,14 +130,17 @@ priv fn breaks(c: u32) -> bool {
 }
 
 /// The width of the longest piece of a text that shouldn't be broken.
-pub fn longest_word(value: str, faces: view Faces, size: f64) -> f64 {
+pub fn longest_word(value: str, faces: view Faces, other: view Faces, size: f64, more: f64) -> f64 {
     let (longest, used): (f64, f64) = (0.0, 0.0)
+    let pen = Pen {}
     for c in value.chars() {
         if c == ' ' || c == '\n' {
             used = 0.0
+            pen = Pen { other: pen.other }
             continue
         }
-        let w = faces.advance(c, size)
+        let (near, own) = pen.step(faces, other, c, size, more)
+        let w = near + own
         used = if breaks(c) { w } else { used + w }
         longest = std.f64.max(longest, used)
         if breaks(c) { used = 0.0 }
@@ -85,21 +153,21 @@ pub struct Fitted { pub lines: Vec<str>, pub size: i64 }
 /// Shrinks `value` from `size` to `minimum` until it fits in `max_lines`, then cuts it with an ellipsis.
 pub fn fit(value: str, faces: view Faces, max: f64, size: i64, minimum: i64, max_lines: u64) -> Fitted {
     let current = size
-    let lines = wrap(value, faces, size.to_f64(), max)
+    let lines = wrap(value, faces, faces, size.to_f64(), 0.0, max)
     while lines.len() > max_lines && current - 2 >= minimum {
         current -= 2
-        lines = wrap(value, faces, current.to_f64(), max)
+        lines = wrap(value, faces, faces, current.to_f64(), 0.0, max)
     }
-    cut(mut lines, faces, current.to_f64(), max, max_lines)
+    cut(mut lines, faces, faces, current.to_f64(), 0.0, max, max_lines)
     Fitted { lines: move lines, size: current }
 }
 
 /// Leaves `most` lines, the last one with an ellipsis when there were more.
-priv fn cut(mut lines: Vec<str>, faces: view Faces, px: f64, max: f64, most: u64) {
+priv fn cut(mut lines: Vec<str>, faces: view Faces, other: view Faces, px: f64, more: f64, max: f64, most: u64) {
     if lines.len() <= most { return }
     lines.truncate(most)
     let last = lines[most - 1].clone()
-    while !last.is_empty() && faces.width(last, px) + faces.advance(0x2026, px) > max {
+    while !last.is_empty() && width(last, faces, other, px, more) + faces.advance(0x2026, px) > max {
         last = last[0..last.floor_char_boundary(last.len() - 1)].trim()
     }
     last.push("…")
@@ -108,20 +176,20 @@ priv fn cut(mut lines: Vec<str>, faces: view Faces, px: f64, max: f64, most: u64
 
 /// Shrinks `value` from `size` to `minimum` until it fits in `most` lines and in the height `room`, without breaking a
 /// word, and then cuts it. A line is `leading` times its size tall. 0 lines, or no room, is no limit.
-pub fn fit_box(value: str, faces: view Faces, max: f64, size: i64, minimum: i64, most: u64, room: f64, leading: f64) -> Fitted {
-    let longest = longest_word(value, faces, 1000.0) / 1000.0
+pub fn fit_box(value: str, faces: view Faces, other: view Faces, more: f64, max: f64, size: i64, minimum: i64, most: u64, room: f64, leading: f64) -> Fitted {
+    let longest = longest_word(value, faces, other, 1000.0, more) / 1000.0
     let current = size
-    let lines = wrap(value, faces, size.to_f64(), max)
+    let lines = wrap(value, faces, other, size.to_f64(), more, max)
     loop {
         let px = current.to_f64()
         let tall = lines.len().to_f64() * px * leading
         let fits = (most == 0 || lines.len() <= most) && (room <= 0.0 || tall <= room + 0.5) && longest * px <= max
         if fits || current - 2 < minimum { break }
         current -= 2
-        lines = wrap(value, faces, current.to_f64(), max)
+        lines = wrap(value, faces, other, current.to_f64(), more, max)
     }
     let limit = if most == 0 { lines.len() } else { most }
     if room > 0.0 { limit = std.num.min<u64>(limit, std.f64.max(1.0, ((room + 0.5) / (current.to_f64() * leading)).floor()).to_u64()) }
-    if limit > 0 { cut(mut lines, faces, current.to_f64(), max, limit) }
+    if limit > 0 { cut(mut lines, faces, other, current.to_f64(), more, max, limit) }
     Fitted { lines: move lines, size: current }
 }

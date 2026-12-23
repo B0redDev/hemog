@@ -12,7 +12,7 @@ final class RenderError extends \RuntimeException
 /** A path in the place of a file's contents would only be drawn as a missing image. */
 function notAPath(string $bytes, string $what): void
 {
-    if ($bytes !== '' && \strlen($bytes) < 4096 && preg_match('#^[\w./\\\\: -]+\.(jpe?g|png|webp|gif|avif|svg|ttf)$#i', $bytes)) {
+    if ($bytes !== '' && \strlen($bytes) < 4096 && preg_match('#^[\w./\\\\: -]+\.(jpe?g|png|webp|gif|avif|svg|ttf|woff2?)$#i', $bytes)) {
         throw new \ValueError("$what should be the contents of a file, not its path: file_get_contents('$bytes')");
     }
 }
@@ -47,7 +47,7 @@ final class Image
 final class Brand
 {
     /**
-     * @param string $font        a static TrueType font, ideally bold
+     * @param string $font        a .ttf, .woff or .woff2: bold, or variable, drawn at each weight
      * @param string $logo        SVG, PNG, WebP or JPEG, drawn up to 520×64
      * @param string $backdrop    an image behind everything, 1200×630
      * @param string $fontRegular the font for a template's regular text; when only $font is given it is used for both

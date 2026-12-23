@@ -86,12 +86,12 @@ def test_the_brand_saved_with_the_template_is_the_default(tmp_path):
         ({"accnt": "#ffffff"}, "accnt"),
         ({"logo": "/nowhere/logo.svg"}, "/nowhere/logo.svg"),
         ({"accent": "red"}, "red"),
-        ({"template": "bad.html"}, "span"),
+        ({"template": "bad.html"}, "<em>"),
     ],
 )
 def test_the_check_finds_what_is_wrong_with_the_setting(tmp_path, monkeypatch, setting, says):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "bad.html").write_text("<span>x</span>")
+    (tmp_path / "bad.html").write_text("<em>x</em>")
     with override_settings(HEMOG=setting):
         forget()
         found = check_cards(None)

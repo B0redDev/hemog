@@ -24,13 +24,19 @@ pub struct Fonts { pub regular: Faces, pub bold: Faces }
 
 pub fn Fonts.of(f: view Fonts, s: Style) -> view Faces { if s.bold { f.bold } else { f.regular } }
 
-priv fn fitted(text: str, s: Style, faces: view Faces, width: f64, room: f64) -> Fitted {
+/// The weight that a text is not in, for the words of it that are.
+pub fn Fonts.other(f: view Fonts, s: Style) -> view Faces { if s.bold { f.regular } else { f.bold } }
+
+priv fn fitted(text: str, s: Style, fonts: view Fonts, width: f64, room: f64) -> Fitted {
+    let (faces, other) = (fonts.of(s), fonts.other(s))
     // the width often comes from this very text, summed in another order
     let max = width + 0.01
     let size = s.font_size.to_i64()
-    if s.min_font_size > 0.0 { return fit_box(text, faces, max, size, std.num.min<i64>(s.min_font_size.to_i64(), size), s.max_lines, room, s.line_height) }
-    if s.max_lines == 0 { return Fitted { lines: wrap(text, faces, s.font_size, max), size } }
-    fit(text, faces, max, size, size, s.max_lines)
+    if s.min_font_size > 0.0 { return fit_box(text, faces, other, s.spacing, max, size, std.num.min<i64>(s.min_font_size.to_i64(), size), s.max_lines, room, s.line_height) }
+    if s.max_lines == 0 { return Fitted { lines: wrap(text, faces, other, s.font_size, s.spacing, max), size } }
+    let lines = wrap(text, faces, other, s.font_size, s.spacing, max)
+    cut(mut lines, faces, other, s.font_size, s.spacing, max, s.max_lines)
+    Fitted { lines: move lines, size }
 }
 
 /// An image's size, when CSS gives one side or none.
@@ -51,10 +57,10 @@ priv fn wanted(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
     let node = doc.nodes[i]
     let s = styles[i]
     if node.tag.is_empty() {
-        let faces = fonts.of(s)
+        let (faces, other) = (fonts.of(s), fonts.other(s))
         // a text that can shrink does it before its words push the others away
         let size = if s.min_font_size > 0.0 { std.f64.min(s.min_font_size, s.font_size) } else { s.font_size }
-        return (longest_word(node.text, faces, size), faces.width(node.text, s.font_size))
+        return (longest_word(node.text, faces, other, size, s.spacing), width(node.text, faces, other, s.font_size, s.spacing))
     }
     if s.width is .Px(w) { return (w, w) }
     if node.tag == "img" {
@@ -173,7 +179,7 @@ priv fn height_at(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>
     let node = doc.nodes[i]
     let kids = p.flow[i].clone()
     let h = if node.tag.is_empty() {
-        let t = fitted(node.text, s, fonts.of(s), w, p.rooms[i])
+        let t = fitted(node.text, s, fonts, w, p.rooms[i])
         t.lines.len().to_f64() * t.size.to_f64() * s.line_height
     } else if node.tag == "img" {
         let natural = images[i]
@@ -295,7 +301,7 @@ priv fn settle(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
     let node = doc.nodes[i]
     let spot = Spot { x, y, w, h }
     if node.tag.is_empty() {
-        let t = fitted(node.text, s, fonts.of(s), w, p.rooms[i])
+        let t = fitted(node.text, s, fonts, w, p.rooms[i])
         spot.size = t.size.to_f64()
         spot.lines = t.lines.clone()
     }
@@ -353,7 +359,7 @@ priv fn settle(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, f
         }
         let around = along(own.padding)
         let room = std.f64.max(own.min_font_size * own.line_height, heights[k] - around + free)
-        let t = fitted(doc.nodes[words].text, own, fonts.of(own), widths[k] - across(own.padding), room)
+        let t = fitted(doc.nodes[words].text, own, fonts, widths[k] - across(own.padding), room)
         let height = t.lines.len().to_f64() * t.size.to_f64() * own.line_height + around
         if height < heights[k] {
             free += heights[k] - height

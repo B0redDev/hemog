@@ -126,10 +126,10 @@ pub fn draw_tile(item: view Item, file: [u8], slot: Slot, faces: view Faces, acc
         svg.build_ellipse_path(mut disc, cx, cy, 44.0, 44.0)
         sheet.fill(disc, accent)
         // a longer badge shrinks to stay inside the disc
-        let wide = faces.width(item.badge, 44.0)
+        let wide = width(item.badge, faces, faces, 44.0, 0.0)
         let px = if wide > 70.0 { 44.0 * 70.0 / wide } else { 44.0 }
         let y = (cy - faces.caps(px) / 2.0).round().to_i64()
-        sheet.text(faces, cx - faces.width(item.badge, px) / 2.0, y, item.badge, px, WHITE)
+        sheet.text(faces, cx - width(item.badge, faces, faces, px, 0.0) / 2.0, y, item.badge, px, WHITE)
     }
     Tile { pixels: move sheet.canvas.pixels, w, h, ok }
 }

@@ -19,19 +19,19 @@ test "colors are #rrggbb and nothing else" {
 test "text fits its lines and its width, with an ellipsis when it can't" {
     provide { std.sys.Host } {
         let data = std.sys.Fs.read("../python/hemog/fonts/Geist-Bold.ttf")?
-        let faces = Faces { brand: .None, fallback: Font.parse(move data)? }
+        let faces = Faces { brand: .None, fallback: Font.parse(move data, 700.0)? }
         let long = "Perché l'eredità dello studio: Exodus, a new science fiction role-playing game by Archetype"
         let cut = fit(long, faces, 300.0, 38, 32, 2)
         assert cut.size == 32
         assert cut.lines.len() == 2
         assert cut.lines[1].ends_with("…")
-        for line in cut.lines { assert faces.width(line, 32.0) <= 300.0 }
+        for line in cut.lines { assert width(line, faces, faces, 32.0, 0.0) <= 300.0 }
         let short = fit("Reviews", faces, 300.0, 38, 32, 2)
         assert short.size == 38
         assert short.lines == ["Reviews"]
         assert fit("", faces, 300.0, 38, 32, 2).lines.len() == 0
-        assert wrap("AAAAAAAAAAAAAAAAAAAA", faces, 38.0, 100.0).len() > 1
-        assert faces.width("日本", 38.0) == 0.0
+        assert wrap("AAAAAAAAAAAAAAAAAAAA", faces, faces, 38.0, 0.0, 100.0).len() > 1
+        assert width("日本", faces, faces, 38.0, 0.0) == 0.0
     }
 }
 

@@ -325,3 +325,13 @@ test("borders and transforms count for what is placed in them, and can be taken 
   const straight = parse(change(model, b, { transform: null }));
   assert.deepEqual([3, 5].map((i) => valueOf(straight, straight.nodes[i], "transform")), ["none", "rotate(3deg)"]);
 });
+
+test("words of a line are part of it", () => {
+  const model = parse('<p class="a">Made <span class="b">fast</span></p>');
+  const [, line, words] = model.nodes;
+  assert.equal(line.words, "Made fast");
+  assert.ok(!canMove(words, line, "before") && !canMove(line, words, "inside"));
+  assert.equal(duplicate(model, words).text, model.text);
+  assert.match(add(model, "box", words), /<\/p>\n<div class="box">/);
+  assert.equal(valueOf(model, words, "letter-spacing"), "0");
+});

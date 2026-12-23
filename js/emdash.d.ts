@@ -12,7 +12,7 @@ export interface HemogOptions {
     background?: string;
     text?: string;
     accent?: string;
-    /** A static TrueType font, ideally bold. */
+    /** A .ttf, .woff or .woff2: a bold one, or a variable one, which is drawn at each weight. */
     font?: string | URL;
     /** The font of a template's regular text. When only `font` is given, it does for both weights. The wall ignores it. */
     fontRegular?: string | URL;

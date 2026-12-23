@@ -1,0 +1,233 @@
+namespace hemog
+
+// Variable fonts: one file with every weight. What it has is the outline of one of them, and how much each point moves
+// towards the others.
+
+priv fn f2(d: [u8], at: u64) -> f64 { be16s(d, at).to_f64() / 16384.0 }
+
+priv fn fixed(d: [u8], at: u64) -> f64 { std.bytes.load_u32_be(d, at).to_i32().to_f64() / 65536.0 }
+
+/// Where a weight is on each axis of a font, from -1 to 1. Empty when the font as it is has that weight.
+priv fn place_of(d: [u8], weight: f64) -> Vec<f64> {
+    let fvar = table(d, b"fvar") ?? 0
+    if fvar == 0 { return [] }
+    let (first, count, size) = (fvar + be16(d, fvar + 4), be16(d, fvar + 8), be16(d, fvar + 10))
+    let out: Vec<f64> = Vec.filled(count, 0.0)
+    let some = false
+    for i in 0..count {
+        let at = first + i * size
+        if !d[at..at + 4].eq(b"wght") { continue }
+        let (low, own, high) = (fixed(d, at + 4), fixed(d, at + 8), fixed(d, at + 12))
+        let v = std.f64.clamp(weight, low, high)
+        if v != own {
+            out[i] = if v < own { (v - own) / (own - low) } else { (v - own) / (high - own) }
+            some = true
+        }
+    }
+    if !some { return [] }
+    // the font can say that its middle isn't in the middle
+    let avar = table(d, b"avar") ?? 0
+    if avar > 0 {
+        let at = avar + 8
+        for i in 0..std.num.min<u64>(count, be16(d, avar + 6)) {
+            let n = be16(d, at)
+            for k in 1..n {
+                let (from, to) = (f2(d, at + 2 + (k - 1) * 4), f2(d, at + 2 + k * 4))
+                if out[i] < from || out[i] > to || to <= from { continue }
+                let (a, b) = (f2(d, at + 4 + (k - 1) * 4), f2(d, at + 4 + k * 4))
+                out[i] = a + (b - a) * (out[i] - from) / (to - from)
+                break
+            }
+            at += 2 + n * 4
+        }
+    }
+    out
+}
+
+/// How much of a change counts at a place, on one axis: all of it at its peak, nothing outside.
+priv fn share_of(v: f64, start: f64, peak: f64, end: f64) -> f64 {
+    if peak == 0.0 || start > peak || peak > end || v == peak { return 1.0 }
+    if v <= start || v >= end { return 0.0 }
+    if v < peak { (v - start) / (peak - start) } else { (end - v) / (end - peak) }
+}
+
+/// Reads the numbers of the points that a change is about. None is all of them.
+priv fn read_points(d: [u8], mut at: u64) -> Option<Vec<u64>> {
+    let n = d[at].to_u64()
+    at += 1
+    if n == 0 { return .None }
+    if n > 127 {
+        n = ((n & 127) << 8) | d[at].to_u64()
+        at += 1
+    }
+    let out: Vec<u64> = Vec.with_capacity(n)
+    let last: u64 = 0
+    while out.len() < n {
+        let run = d[at].to_u64()
+        at += 1
+        for _ in 0..(run & 127) + 1 {
+            if run > 127 {
+                last += be16(d, at)
+                at += 2
+            } else {
+                last += d[at].to_u64()
+                at += 1
+            }
+            out.push(last)
+        }
+    }
+    .Some(move out)
+}
+
+priv fn read_deltas(d: [u8], mut at: u64, n: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity(n + 64)
+    while out.len() < n {
+        let run = d[at].to_u64()
+        at += 1
+        for _ in 0..(run & 63) + 1 {
+            if run & 128 != 0 { out.push(0.0) } else if run & 64 != 0 {
+                out.push(be16s(d, at).to_f64())
+                at += 2
+            } else {
+                out.push(d[at].to_i8().to_f64())
+                at += 1
+            }
+        }
+    }
+    out
+}
+
+/// Moves the points between two that were moved, as much as those: `line` are the places of a contour before.
+priv fn between_moved(line: view Vec<f64>, mut moves: Vec<f64>, moved: view Vec<bool>, from: u64, to: u64) {
+    let first = from
+    while first < to && !moved[first] { first += 1 }
+    if first == to { return }
+    let n = to - from
+    let a = first
+    for step in 1..n + 1 {
+        let i = from + (first - from + step) % n
+        if !moved[i] { continue }
+        // those after `a` and before `i`
+        let (low, high) = if line[a] <= line[i] { (a, i) } else { (i, a) }
+        let k = from + (a - from + 1) % n
+        while k != i {
+            let v = line[k]
+            moves[k] = if line[low] == line[high] { if moves[low] == moves[high] { moves[low] } else { 0.0 } }
+                else if v <= line[low] { moves[low] } else if v >= line[high] { moves[high] }
+                else { moves[low] + (moves[high] - moves[low]) * (v - line[low]) / (line[high] - line[low]) }
+            k = from + (k - from + 1) % n
+        }
+        a = i
+    }
+}
+
+/// How much each point of a glyph moves, across and up. After the points come four for its margins: the first two say
+/// where it starts and where the next one does. `ends` are the last points of its contours; a composite has none, and its
+/// points are its parts.
+pub fn Font.moves(f: view Font, g: u64, xs: view Vec<f64>, ys: view Vec<f64>, ends: view Vec<u64>) -> (Vec<f64>, Vec<f64>) {
+    let d = f.data.view_of()
+    let n = xs.len()
+    let (dx, dy): (Vec<f64>, Vec<f64>) = (Vec.filled(n + 4, 0.0), Vec.filled(n + 4, 0.0))
+    let gvar = f.gvar
+    if gvar == 0 || g >= be16(d, gvar + 12) { return (move dx, move dy) }
+    let axes = f.place.len()
+    let long = be16(d, gvar + 14) & 1 != 0
+    let (from, to) = if long { (be32(d, gvar + 20 + g * 4), be32(d, gvar + 24 + g * 4)) } else { (be16(d, gvar + 20 + g * 2) * 2, be16(d, gvar + 22 + g * 2) * 2) }
+    if from == to { return (move dx, move dy) }
+    let own = gvar + be32(d, gvar + 16) + from
+    let shared = gvar + be32(d, gvar + 8)
+    let count = be16(d, own)
+    let data = own + be16(d, own + 2)
+    let common: Option<Vec<u64>> = .None
+    if count & 0x8000 != 0 { common = read_points(d, mut data) }
+    let head = own + 4
+    for _ in 0..count & 0xfff {
+        let (size, index) = (be16(d, head), be16(d, head + 2))
+        head += 4
+        let peak = shared + (index & 0xfff) * axes * 2
+        if index & 0x8000 != 0 {
+            peak = head
+            head += axes * 2
+        }
+        let part: f64 = 1.0
+        for i in 0..axes {
+            let p = f2(d, peak + i * 2)
+            part *= if index & 0x4000 != 0 { share_of(f.place[i], f2(d, head + i * 2), p, f2(d, head + (axes + i) * 2)) } else { share_of(f.place[i], std.f64.min(p, 0.0), p, std.f64.max(p, 0.0)) }
+        }
+        if index & 0x4000 != 0 { head += axes * 4 }
+        let at = data
+        data += size
+        if part == 0.0 { continue }
+        let mine: Option<Vec<u64>> = if index & 0x2000 != 0 { read_points(d, mut at) } else { common.clone() }
+        let many = if mine is .Some(points) { points.len() } else { n + 4 }
+        let across = read_deltas(d, mut at, many)
+        let up = read_deltas(d, mut at, many)
+        if mine is .Some(points) {
+            let (px, py): (Vec<f64>, Vec<f64>) = (Vec.filled(n + 4, 0.0), Vec.filled(n + 4, 0.0))
+            let moved: Vec<bool> = Vec.filled(n + 4, false)
+            for k in 0..points.len() {
+                let i = points[k]
+                if i >= n + 4 { continue }
+                px[i] = across[k]
+                py[i] = up[k]
+                moved[i] = true
+            }
+            let start: u64 = 0
+            for e in 0..ends.len() {
+                let end = ends[e]
+                between_moved(xs, mut px, moved, start, end + 1)
+                between_moved(ys, mut py, moved, start, end + 1)
+                start = end + 1
+            }
+            for i in 0..n + 4 {
+                dx[i] = dx[i] + px[i] * part
+                dy[i] = dy[i] + py[i] * part
+            }
+        } else {
+            for i in 0..n + 4 {
+                dx[i] = dx[i] + across[i] * part
+                dy[i] = dy[i] + up[i] * part
+            }
+        }
+    }
+    (move dx, move dy)
+}
+
+/// How much wider a glyph is than in the font as it is.
+pub fn Font.wider(f: view Font, g: u64) -> f64 {
+    let d = f.data.view_of()
+    let hvar = f.hvar
+    if hvar == 0 { return 0.0 }
+    let store = hvar + be32(d, hvar + 4)
+    let (outer, inner): (u64, u64) = (0, g)
+    if be32(d, hvar + 8) > 0 {
+        let map = hvar + be32(d, hvar + 8)
+        let wide = d[map] == 1
+        let count = if wide { be32(d, map + 2) } else { be16(d, map + 2) }
+        let (size, bits) = (((d[map + 1] >> 4) & 3).to_u64() + 1, (d[map + 1] & 15).to_u32() + 1)
+        let at = map + (if wide { 6 } else { 4 }) + std.num.min<u64>(g, count - 1) * size
+        let v: u64 = 0
+        for i in 0..size { v = (v << 8) | d[at + i].to_u64() }
+        outer = v >> bits
+        inner = v & ((1u64 << bits) - 1)
+    }
+    if outer >= be16(d, store + 6) { return 0.0 }
+    let regions = store + be32(d, store + 2)
+    let axes = be16(d, regions)
+    let data = store + be32(d, store + 8 + outer * 4)
+    if inner >= be16(d, data) || axes > f.place.len() { return 0.0 }
+    let words = be16(d, data + 2)
+    let (large, longs, count) = (words & 0x8000 != 0, words & 0x7fff, be16(d, data + 4))
+    let small: u64 = if large { 2 } else { 1 }
+    let at = data + 6 + count * 2 + inner * (count + longs) * small
+    let sum: f64 = 0.0
+    for i in 0..count {
+        let v: f64 = if i < longs { if large { be32(d, at).to_u32().to_i32().to_f64() } else { be16s(d, at).to_f64() } } else if large { be16s(d, at).to_f64() } else { d[at].to_i8().to_f64() }
+        at += if i < longs { small * 2 } else { small }
+        let part: f64 = 1.0
+        let zone = regions + 4 + be16(d, data + 6 + i * 2) * axes * 6
+        for k in 0..axes { part *= share_of(f.place[k], f2(d, zone + k * 6), f2(d, zone + k * 6 + 2), f2(d, zone + k * 6 + 4)) }
+        sum += v * part
+    }
+    sum
+}

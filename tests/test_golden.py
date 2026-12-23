@@ -18,21 +18,21 @@ LONG = "A very long title that has to be cut because it never seems to end, at a
 @pytest.mark.parametrize(
     ("title", "items", "options", "expected"),
     [
-        ("The best trips of the year", ITEMS, {"brand": Brand(logo=LOGO)}, "af447a6e744cc36daf018a6709cefca6"),
+        ("The best trips of the year", ITEMS, {"brand": Brand(logo=LOGO)}, "f3674600249916ee20694af4d49fbcc1"),
         (
             "New videos",
             ITEMS,
             {"shape": "landscape", "brand": Brand(background="#12233f", accent="#ffd166")},
-            "e00d3989c88bd4084e4905cf6abb280b",
+            "85fc05413512d6820d77874980fcb240",
         ),
-        ("Only a title", [], {}, "eac9b53b9bfc90246ec625e9857b9d1e"),
+        ("Only a title", [], {}, "94cd5ea9ae5c96f99b532f162d0a1731"),
         (
             "Broken",
             [Item(b""), Item(PHOTOS[0][:4000]), Item(PHOTOS[1])],
             {"brand": Brand(backdrop=PHOTOS[2])},
-            "b9219df241d6c936d8fa7987960816cf",
+            "7020d7d16f0485cac1bd754c5ec9c7c2",
         ),
-        (LONG, ITEMS[:2], {}, "59c1309baa340e13db704cd1cf5c3596"),
+        (LONG, ITEMS[:2], {}, "9ea4d6944b20c94f0cd676c02757c663"),
     ],
     ids=["portrait", "landscape", "empty", "broken", "long"],
 )
