@@ -1,5 +1,7 @@
 # hemog 🩸
 
+![A card titled “The best trips of the year” beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
+
 Photo-rich Open Graph images, fast: a title and some photos in, a 1200×630 JPEG with a tilted wall of them out. The engine is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with no dependencies.
 
 ```ts

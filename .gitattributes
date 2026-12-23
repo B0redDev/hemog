@@ -1,5 +1,6 @@
 # what Composer leaves out: the PHP package needs only php/ and the font
 /bench export-ignore
+/docs export-ignore
 /engine export-ignore
 /examples export-ignore
 /js export-ignore

@@ -1,35 +1,95 @@
 # hemog 🩸
 
-Photo-rich Open Graph images, fast. Short for *hem-OG-lobin*: it carries OG images to every organ of your site.
+**Social cards filled with your photos, instead of a title on a gradient.** Short for *hem-OG-lobin*: it carries Open Graph images to every organ of your site.
 
-You give it a title and some photos; it gives you a 1200×630 JPEG with a tilted wall of them, your logo and your colors. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as a native program from Python and as WebAssembly from JavaScript, with the same bytes out of both. No browser, no external service.
+![A card titled “The best trips of the year” beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
+
+Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors.
+
+- **Fast.** Twelve full HD photos become a card in 57 ms on four threads. [See the numbers](#speed).
+- **Works where your site does.** WordPress, EmDash, Astro, Django, or plain PHP, Python and JavaScript, Cloudflare Workers included.
+- **Nothing to run or pay for.** No headless browser, no external service, no account.
+- **One engine everywhere.** It is written in [Blood](https://github.com/anomalyco/blood) and runs as a native program or as WebAssembly, so the same card looks the same on every platform.
+
+| Wide photos, for videos | No titles, for one post |
+|---|---|
+| ![A navy card titled “New videos every Friday” beside a wall of 16:9 photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/landscape.jpg) | ![A green card titled “How to pack for two weeks in one small bag” beside a wall of photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/post.jpg) |
 
 > **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process or WebAssembly instance, so a photo that crashes the engine costs you one card, not your server.
 
-```sh
-pip install hemog   # Python 3.10+, Linux x86-64
-npm install hemog   # Node 20+, Cloudflare Workers
-composer require b0reddev/hemog && vendor/bin/hemog-install   # PHP 8.1+, Linux x86-64
+## Pick your platform
+
+| | Install | You write |
+|---|---|---|
+| [WordPress](#wordpress) | [Download the zip](https://github.com/B0redDev/hemog/releases/latest/download/hemog-wordpress.zip) | Nothing |
+| [EmDash](#emdash) | `npm install hemog` | One line of config |
+| [Astro](#astro) | `npm install hemog` | One endpoint |
+| [Django](#django) | `pip install hemog` | A setting, a URL and a template tag |
+| [Python](#python) | `pip install hemog` | A function call |
+| [JavaScript](#javascript) | `npm install hemog` | A function call |
+| [PHP](#php) | `composer require b0reddev/hemog`<br>`vendor/bin/hemog-install` | A function call |
+
+Python (3.10+) and PHP (8.1+) run the native engine, which needs [Linux x86-64](#limits). The npm package runs WebAssembly in Node 20+ and Cloudflare Workers, and the WordPress plugin runs it in your browser.
+
+## WordPress
+
+1. Download [hemog-wordpress.zip](https://github.com/B0redDev/hemog/releases/latest/download/hemog-wordpress.zip).
+2. Upload it in **Plugins → Add New → Upload Plugin** and activate it.
+3. Choose your colors in **Settings → hemog**. The logo is your theme's Site Logo.
+
+| Page | Image |
+|---|---|
+| Any page your SEO plugin gives an image | That one, always |
+| A post or page with a featured image | Its featured image |
+| A post or page without one | A card with its title over your latest photos |
+| Home page, archives, search | A card with the site's name over your latest posts |
+
+Many hosts don't let PHP run programs, so your browser draws the cards in the background while you are in the admin, usually a few seconds after you publish. They are stored as ordinary JPEG files in `wp-content/uploads/hemog`. Old posts are drawn 20 at a time while an administrator or an editor has the admin open.
+
+It needs WordPress 6.5 and PHP 7.4, and was tested with Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework and Slim SEO. If you use a page cache, empty it once after installing.
+
+## EmDash
+
+```js
+// astro.config.mjs
+import { hemog } from "hemog/emdash";
+
+emdash({ plugins: [hemog({ brand: { logo: "src/logo.svg", accent: "#fa4b2a" } })] });
 ```
 
-For WordPress, download [hemog-wordpress.zip](https://github.com/B0redDev/hemog/releases/latest/download/hemog-wordpress.zip).
+Every page without a social image gets a card: entries have their own title, over their own photo and the latest ones; the home page and the archives have the site's name over the latest posts. An image chosen in the SEO panel, or passed by the theme, always wins.
 
-## Python
+- The layout must render `<EmDashHead>`, as EmDash's templates do.
+- `collections` says where the photos of the site's card come from. The default is `["posts"]`.
+- Photos must be JPEG, PNG, WebP or GIF, up to 8 MB, in the site's own media library.
+- The card takes the place of the default social image in the site settings.
+- Text comes only from published entries, never from the URL: nobody can put their own words on your cards.
 
-```python
-from pathlib import Path
+Cards are drawn on demand, so [Cloudflare's limits](#on-cloudflare) apply.
 
-from hemog import Brand, Item, wall
+## Astro
 
-card = wall(
-    "Latest reviews",
-    [Item(Path("cover.jpg").read_bytes(), title="Stage Tour", badge="7.5")],
-    brand=Brand(accent="#fa4b2a", logo=Path("logo.svg").read_bytes()),
-)
-Path("card.jpg").write_bytes(card.jpeg)
+```ts
+// src/pages/og.jpg.ts
+import { card } from "hemog/astro";
+import { posts } from "../posts";
+
+export const GET = card(() => ({
+  title: "Latest posts",
+  items: posts.map(({ cover, title }) => ({ photo: cover, title })),
+  brand: { accent: "#fa4b2a" },
+}));
 ```
 
-`shape="landscape"` draws 16:9 boxes, for videos. `card.complete` is false when a photo was missing or broken: cache that card briefly and draw it again later. Unusable input, a crash or a timeout raises `RenderError`.
+```astro
+<meta property="og:image" content={new URL("/og.jpg", Astro.site)} />
+```
+
+A `photo` is an imported image, a URL or the encoded bytes. It works in static builds and on demand. For a card per page, add `getStaticPaths` to a `[slug].jpg.ts` and read `params` in the function. There is a whole site in [`examples/astro`](https://github.com/B0redDev/hemog/tree/main/examples/astro).
+
+### On Cloudflare
+
+Prefer static builds. Drawing on demand takes more CPU time than the free plan allows, and a Worker's 128 MB of memory is tight for photos much larger than 1920×1080.
 
 ## Django
 
@@ -47,44 +107,40 @@ urlpatterns = [..., path("og/", include("hemog.django.urls"))]
 <meta property="og:image" content="{% og_image "Latest reviews" items %}">
 ```
 
-`items` are dicts or objects with `photo` (an image field or a storage name), `title` and `badge`. The URL is signed and holds everything drawn, so nobody can make your server draw something else, and new content or a new brand gets a new URL. Put a cache in front: complete cards are served as immutable.
+`items` are dicts or objects with `photo` (an image field or a storage name), `title` and `badge`. Add `shape="landscape"` for videos.
 
-## Astro
+The URL is signed and holds everything drawn, so nobody can make your server draw something else, and new content or a new brand gets a new URL. Put a cache in front: complete cards are served as immutable.
 
-```ts
-// src/pages/og.jpg.ts
-import { card } from "hemog/astro";
-import { posts } from "../posts";
+## Python
 
-export const GET = card(() => ({
-  title: "Latest posts",
-  items: posts.map(({ cover, title }) => ({ photo: cover, title })),
-  brand: { accent: "#fa4b2a" },
-}));
+```python
+from pathlib import Path
+
+from hemog import Brand, Item, wall
+
+card = wall(
+    "Latest reviews",
+    [Item(Path("cover.jpg").read_bytes(), title="Stage Tour", badge="7.5")],
+    brand=Brand(accent="#fa4b2a", logo=Path("logo.svg").read_bytes()),
+)
+Path("card.jpg").write_bytes(card.jpeg)
 ```
 
-Then `<meta property="og:image" content={new URL("/og.jpg", Astro.site)} />`. A `photo` is an imported image, a URL or the encoded bytes. It works in static builds and on demand; for a card per page, add `getStaticPaths` to a `[slug].jpg.ts` and read `params` in the function. There is a whole site in [`examples/astro`](https://github.com/B0redDev/hemog/tree/main/examples/astro).
-
-On Cloudflare, prefer static builds. Drawing on demand, which the EmDash plugin does, takes more CPU time than the free plan allows, and a Worker's 128 MB of memory is tight for photos much larger than 1920×1080.
-
-## EmDash
+## JavaScript
 
 ```js
-// astro.config.mjs
-import { hemog } from "hemog/emdash";
+import { readFile, writeFile } from "node:fs/promises";
+import { wall } from "hemog";
 
-emdash({ plugins: [hemog({ brand: { logo: "src/logo.svg", accent: "#fa4b2a" } })] });
+const card = await wall(
+  "Latest reviews",
+  [{ photo: await readFile("cover.jpg"), title: "Stage Tour", badge: 7.5 }],
+  { brand: { accent: "#fa4b2a", logo: await readFile("logo.svg") } },
+);
+await writeFile("card.jpg", card.jpeg);
 ```
 
-Every page without a social image gets a card: a post or a page has its own title over its photo and the latest ones, and the home page and the archives have the site's name over the latest posts. An image chosen in the SEO panel, or passed by the theme, always wins. The layout must render `<EmDashHead>`, as EmDash's templates do.
-
-`collections` says where the photos of the site's card come from, `["posts"]` by default. Photos must be JPEG, PNG, WebP or GIF, up to 8 MB, in the site's own media library. What a card says comes from published entries, never from its URL. The card replaces the default social image of the site settings.
-
-## WordPress
-
-Upload the zip in Plugins → Add New → Upload Plugin. Posts and pages without a featured image, the home page and the archives get a card, with your Site Logo and the colors chosen in Settings → hemog. Images set in your SEO plugin always win.
-
-Many hosts don't let PHP run programs, so the browser of whoever is in the admin draws the cards in the background, a few seconds after publishing, and stores them as JPEG files. A site with old posts catches up 20 cards at a time while an administrator or an editor has the admin open.
+The package has no dependencies and includes its types.
 
 ## PHP
 
@@ -99,20 +155,37 @@ $card = Hemog::wall(
 file_put_contents('card.jpg', $card->jpeg);
 ```
 
-It runs the native engine, so the server must allow `proc_open`. `hemog-install` downloads that engine and checks it; run it again after an update. Keep the cards you draw: a cache or a file is enough.
+The server must allow `proc_open`. `hemog-install` downloads the engine and checks its hash; run it again after every update.
 
-## JavaScript
+## Options
 
-```js
-import { wall } from "hemog";
+Python, JavaScript and PHP take the same ones:
 
-const { jpeg, complete } = await wall("Latest reviews", [{ photo: bytes, title: "Stage Tour", badge: 7.5 }], {
-  shape: "portrait",
-  brand: { accent: "#fa4b2a", logo: logoBytes },
-});
-```
+| Option | Default | |
+|---|---|---|
+| `shape` | `"portrait"` | `"landscape"` draws 16:9 boxes, for videos |
+| `quality` | `85` | JPEG quality, 1 to 100 |
+| `threads` | `4` | Python and PHP only |
+| `timeout` | `10` | Seconds; Python and PHP only |
 
-It has no dependencies.
+The **brand** is what makes the cards yours. Every part is optional:
+
+| Brand | Default | |
+|---|---|---|
+| `background` | `#0b0b0b` | |
+| `text` | `#f5f5f5` | |
+| `accent` | `#d90429` | The badges |
+| `font` | Geist Bold | A static TrueType font, ideally bold |
+| `logo` | | SVG, PNG, WebP or JPEG, drawn up to 520×64 |
+| `backdrop` | | An image behind everything, 1200×630 |
+
+Files are paths in Django and EmDash, and their contents everywhere else.
+
+**Photos** can be JPEG, PNG, WebP or GIF. The WordPress plugin also takes AVIF. Put the most important first: they get the best places. Twelve fill the largest wall, and a shorter list repeats at the edges.
+
+**When something goes wrong**, a missing or broken photo is left out and `card.complete` is false: keep that card briefly and draw it again later. Unusable input, a crash or a timeout raises `RenderError`.
+
+**Keep the cards you draw**, in a file or a cache. The WordPress plugin does it for you.
 
 ## Speed
 
@@ -130,10 +203,10 @@ Takumi lays out any HTML and CSS; hemog draws one design. These are photos neith
 
 ## Limits
 
-- One template, the wall, and JPEG output only.
+- One design, the wall, and JPEG output only.
 - Fonts must be static TrueType (`.ttf`). No kerning, ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped.
 - SVG logos can't use `<text>`, masks, clip paths or radial gradients.
-- The Python wheels and the PHP engine target Linux x86-64 with AVX2 and glibc 2.34 or later. The macOS arm64 build is untested.
+- The native engine needs Linux x86-64 with AVX2 and glibc 2.34 or later, so not Alpine. The macOS arm64 build is untested.
 
 ## Development
 
@@ -157,4 +230,6 @@ wp eval-file wordpress/tests.php             # on a throwaway site with the plug
 
 `engine/` is the Blood program: it turns a frame of length-prefixed parts (`engine/card.blood`) into a JPEG, in parallel from `main.blood` and on one thread from `wasm.blood`. `python/`, `js/`, `php/` and `wordpress/` are thin wrappers around it.
 
-MIT, except the WordPress plugin in `wordpress/`, which is GPL-2.0-or-later. The bundled Geist font is under the [SIL Open Font License](https://github.com/B0redDev/hemog/blob/main/python/hemog/fonts/OFL.txt).
+## License
+
+MIT, except the WordPress plugin in `wordpress/`, which is GPL-2.0-or-later. The bundled Geist font is under the [SIL Open Font License](https://github.com/B0redDev/hemog/blob/main/python/hemog/fonts/OFL.txt). The photos in the example cards are from [Unsplash](https://unsplash.com), through [Lorem Picsum](https://picsum.photos).
