@@ -1,4 +1,4 @@
-=== hemog ===
+=== hemog – Social Cards ===
 Contributors: b0reddev
 Tags: open graph, og image, social media, featured image, seo
 Requires at least: 6.5

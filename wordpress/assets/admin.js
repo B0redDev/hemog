@@ -33,12 +33,12 @@
 					break;
 				}
 				worker = worker || new Worker( window.hemogWorker, { type: 'module' } );
-				say( wp.i18n.sprintf( wp.i18n.__( 'Drawing the card of “%s”…', 'hemog' ), card.title ) );
+				say( wp.i18n.sprintf( wp.i18n.__( 'Drawing the card of “%s”…', 'hemog-social-cards' ), card.title ) );
 				const image = await draw( worker, card );
 				if ( image.error ) {
 					refused = true;
 					// translators: %s: what is wrong with the template
-					say( wp.i18n.sprintf( wp.i18n.__( 'Your template could not be drawn: %s', 'hemog' ), image.error ) );
+					say( wp.i18n.sprintf( wp.i18n.__( 'Your template could not be drawn: %s', 'hemog-social-cards' ), image.error ) );
 					return;
 				}
 				// an empty card marks one that can't be drawn, so that it doesn't hold up the others
@@ -50,7 +50,7 @@
 				} );
 				drawn++;
 			}
-			say( drawn ? wp.i18n.__( 'All cards are up to date. Reload to see the new one.', 'hemog' ) : wp.i18n.__( 'All cards are up to date.', 'hemog' ) );
+			say( drawn ? wp.i18n.__( 'All cards are up to date. Reload to see the new one.', 'hemog-social-cards' ) : wp.i18n.__( 'All cards are up to date.', 'hemog-social-cards' ) );
 		} catch ( error ) {
 			// a post saved meanwhile, or a lost connection: the next heartbeat tries again
 			window.console.warn( 'hemog:', error.message || error );
@@ -97,7 +97,7 @@
 					shown.hidden = false;
 					problem.textContent = '';
 				} else {
-					problem.textContent = image.error || wp.i18n.__( 'This card could not be drawn.', 'hemog' );
+					problem.textContent = image.error || wp.i18n.__( 'This card could not be drawn.', 'hemog-social-cards' );
 				}
 			} catch ( error ) {
 				worker?.terminate();
@@ -127,12 +127,12 @@
 
 		page.addEventListener( 'input', soon ); // the template, the colors and which card
 		field( 'example' ).addEventListener( 'click', async () => {
-			if ( template.value.trim() && ! window.confirm( wp.i18n.__( 'Replace your template with the example?', 'hemog' ) ) ) {
+			if ( template.value.trim() && ! window.confirm( wp.i18n.__( 'Replace your template with the example?', 'hemog-social-cards' ) ) ) {
 				return;
 			}
 			const response = await fetch( new URL( 'engine/templates/cover.html', window.hemogWorker ) ).catch( () => null );
 			if ( ! response?.ok ) {
-				problem.textContent = wp.i18n.__( 'The example could not be loaded.', 'hemog' );
+				problem.textContent = wp.i18n.__( 'The example could not be loaded.', 'hemog-social-cards' );
 				return;
 			}
 			template.value = await response.text();

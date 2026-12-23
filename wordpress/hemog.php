@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name:       hemog
+ * Plugin Name:       hemog – Social Cards
  * Plugin URI:        https://github.com/B0redDev/hemog
  * Description:       Gives every page without a social image a card filled with your latest photos. Drawn in your browser: no external service.
  * Version:           0.4.0
@@ -9,7 +9,7 @@
  * Author:            Matteo Serafini
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain:       hemog
+ * Text Domain:       hemog-social-cards
  *
  * Cards are drawn by the browser of whoever is in the admin (assets/admin.js), since many hosts can't run programs.
  * This file says which card to draw next, stores it, and puts it in the page.
@@ -259,7 +259,7 @@ add_action(
 						)
 					);
 					return $posts ? describe( $posts[0]->ID, true )
-						: new \WP_Error( 'hemog_target', __( 'There is no published post yet.', 'hemog' ), array( 'status' => 404 ) );
+						: new \WP_Error( 'hemog_target', __( 'There is no published post yet.', 'hemog-social-cards' ), array( 'status' => 404 ) );
 				},
 			)
 		);
@@ -387,7 +387,7 @@ function sanitize_settings( $input ) {
 	$template = $input['template'] ?? '';
 	$template = is_string( $template ) ? str_replace( "\r\n", "\n", $template ) : null;
 	if ( null === $template || strlen( $template ) > MAX_TEMPLATE || ! preg_match( '//u', $template ) ) {
-		add_settings_error( SETTINGS, 'hemog_template', __( 'The template was not saved: it must be UTF-8 text of at most 60,000 bytes.', 'hemog' ) );
+		add_settings_error( SETTINGS, 'hemog_template', __( 'The template was not saved: it must be UTF-8 text of at most 60,000 bytes.', 'hemog-social-cards' ) );
 		$template = settings()['template'];
 	}
 	$clean['template'] = $template;
@@ -420,20 +420,20 @@ function settings_page() {
 	$card     = stored( 'site' );
 	$settings = settings();
 	$labels   = array(
-		'background' => __( 'Background', 'hemog' ),
-		'accent'     => __( 'Accent', 'hemog' ),
+		'background' => __( 'Background', 'hemog-social-cards' ),
+		'accent'     => __( 'Accent', 'hemog-social-cards' ),
 	);
 	?>
 	<div class="wrap" id="hemog-page">
 		<h1>hemog</h1>
-		<p><?php esc_html_e( 'Pages without a social image get a card with their title and your latest featured images. Cards are drawn in the background while someone is in the admin. The logo comes from the Site Logo of your theme.', 'hemog' ); ?></p>
-		<p><img id="hemog-card" <?php echo $card[1] ? 'src="' . esc_url( folder()[1] . '/' . $card[1] ) . '"' : 'hidden'; ?> width="600" height="315" style="max-width: 100%; height: auto" alt="<?php esc_attr_e( 'Preview of the card', 'hemog' ); ?>" /></p>
+		<p><?php esc_html_e( 'Pages without a social image get a card with their title and your latest featured images. Cards are drawn in the background while someone is in the admin. The logo comes from the Site Logo of your theme.', 'hemog-social-cards' ); ?></p>
+		<p><img id="hemog-card" <?php echo $card[1] ? 'src="' . esc_url( folder()[1] . '/' . $card[1] ) . '"' : 'hidden'; ?> width="600" height="315" style="max-width: 100%; height: auto" alt="<?php esc_attr_e( 'Preview of the card', 'hemog-social-cards' ); ?>" /></p>
 		<p id="hemog-preview-error" role="status"></p>
 		<p>
-			<label for="hemog-preview-target"><?php esc_html_e( 'Preview', 'hemog' ); ?></label>
+			<label for="hemog-preview-target"><?php esc_html_e( 'Preview', 'hemog-social-cards' ); ?></label>
 			<select id="hemog-preview-target">
-				<option value="site"><?php esc_html_e( 'Home page', 'hemog' ); ?></option>
-				<option value="post"><?php esc_html_e( 'Latest post', 'hemog' ); ?></option>
+				<option value="site"><?php esc_html_e( 'Home page', 'hemog-social-cards' ); ?></option>
+				<option value="post"><?php esc_html_e( 'Latest post', 'hemog-social-cards' ); ?></option>
 			</select>
 		</p>
 		<p id="hemog-status" role="status"></p>
@@ -447,14 +447,14 @@ function settings_page() {
 					</tr>
 				<?php endforeach; ?>
 				<tr>
-					<th scope="row"><label for="hemog-template"><?php esc_html_e( 'Template', 'hemog' ); ?></label></th>
+					<th scope="row"><label for="hemog-template"><?php esc_html_e( 'Template', 'hemog-social-cards' ); ?></label></th>
 					<td>
 						<textarea id="hemog-template" name="<?php echo esc_attr( SETTINGS . '[template]' ); ?>" rows="16" class="large-text code" spellcheck="false" aria-describedby="hemog-template-hint"><?php echo esc_textarea( $settings['template'] ); ?></textarea>
 						<p class="description" id="hemog-template-hint">
-							<?php esc_html_e( 'Your own design for the cards, in HTML and CSS. Leave it empty for the wall of photos.', 'hemog' ); ?>
-							<a href="https://github.com/B0redDev/hemog#templates"><?php esc_html_e( 'What a template can do', 'hemog' ); ?></a>
+							<?php esc_html_e( 'Your own design for the cards, in HTML and CSS. Leave it empty for the wall of photos.', 'hemog-social-cards' ); ?>
+							<a href="https://github.com/B0redDev/hemog#templates"><?php esc_html_e( 'What a template can do', 'hemog-social-cards' ); ?></a>
 						</p>
-						<p><button type="button" class="button" id="hemog-example"><?php esc_html_e( 'Start from an example', 'hemog' ); ?></button></p>
+						<p><button type="button" class="button" id="hemog-example"><?php esc_html_e( 'Start from an example', 'hemog-social-cards' ); ?></button></p>
 					</td>
 				</tr>
 			</table>

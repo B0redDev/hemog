@@ -71,6 +71,6 @@ jobs:
       - if: env.SVN_USERNAME != ''
         uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
         env:
-          SLUG: hemog
-          BUILD_DIR: build/hemog
+          SLUG: hemog-social-cards
+          BUILD_DIR: build/hemog-social-cards
           ASSETS_DIR: wordpress/.wordpress-org
