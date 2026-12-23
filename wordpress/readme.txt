@@ -4,7 +4,7 @@ Tags: open graph, og image, social media, featured image, seo
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.0
+Stable tag: 0.8.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -48,6 +48,15 @@ The font of the plugin has Latin and Cyrillic letters. Import a design with a fo
 Open the admin with an administrator or editor account and wait a few seconds. If you use a page cache, empty it once after installing the plugin.
 
 == Changelog ==
+
+= 0.8.0 =
+* New option: draw a card for posts with a featured image too, with that image on it. An image chosen for a post in your SEO plugin still wins.
+* "Draw all now" in Settings → hemog draws every waiting card without a pause, and says how many are left.
+* A design can bring a .woff or .woff2 font, also with every weight in one file, up to 16 MB.
+* Settings → hemog says when a title has letters that the font lacks.
+* Cards are drawn also on sites where another plugin removes the heartbeat.
+* Designs can have borders, shadows, patterns, rotation and perspective, words in another color, and photos cropped where you say. Letters keep the distances their font wants.
+* Fixed: long titles in Chinese, Japanese, Korean and Thai went on one small line in designs with `--min-font-size`.
 
 = 0.7.0 =
 * In an imported design, a title with `--min-font-size` finds its own size: it fits its column, and shrinks before a long word is broken.

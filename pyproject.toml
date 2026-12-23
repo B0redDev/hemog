@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hemog"
-version = "0.7.0"
+version = "0.8.0"
 description = "Photo-rich Open Graph images, fast. Drawn by an engine written in Blood."
 readme = "README.md"
 license = "MIT"
@@ -14,6 +14,7 @@ keywords = ["open graph", "og:image", "social cards", "django"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: Django",
+    "Operating System :: MacOS :: MacOS X",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Topic :: Multimedia :: Graphics",
