@@ -3,8 +3,8 @@
 
 /** Downloads the engine this version was tested with. Linux x86-64 with AVX2 and glibc 2.34 or later. */
 
-const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.4.1/hemog-linux-x86_64';
-const SHA256 = 'aa8a2052935ae329bf096cd3396bd30fff0bd28bb60777e1c161a5a294f55b49';
+const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.5.0/hemog-linux-x86_64';
+const SHA256 = 'b7e5694c069a574bb406bb51947b61794e285461cb4c47ebea663cdbce5ec2dd';
 const TARGET = __DIR__ . '/bin/hemog';
 
 function stop(string $reason): never
