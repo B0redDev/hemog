@@ -54,20 +54,31 @@ async function read( photo, nonce ) {
 	return null;
 }
 
-self.onmessage = async ( { data: { card, nonce } } ) => {
+let font = {}; // the last one, as it is the same for every card
+async function fontOf( name, root, nonce ) {
+	if ( ! name ) return undefined;
+	if ( font.name !== name ) {
+		const response = await fetch( root, { headers: { 'X-WP-Nonce': nonce } } );
+		if ( ! response.ok ) return undefined;
+		font = { name, bytes: new Uint8Array( await response.arrayBuffer() ) };
+	}
+	return font.bytes;
+}
+
+self.onmessage = async ( { data: { card, nonce, fontUrl } } ) => {
 	try {
 		const [ logo, ...photos ] = await Promise.all(
 			[ card.logo, ...card.items.map( ( { photo } ) => photo ) ].map( ( photo ) => load( photo, nonce ) )
 		);
 		const items = card.items.map( ( { title }, i ) => ( { title, photo: photos[ i ] } ) );
-		const brand = { ...card.brand, logo };
-		const { jpeg } = card.template
+		const brand = { ...card.brand, logo, font: card.fontBytes || ( await fontOf( card.font, fontUrl, nonce ) ) };
+		const { jpeg, complete, warnings } = card.template
 			? await render( card.template, { title: card.title, items, data: card.data, brand } )
 			: await wall( card.title, items, { brand } );
-		self.postMessage( new Blob( [ jpeg ], { type: 'image/jpeg' } ) );
+		self.postMessage( { image: new Blob( [ jpeg ], { type: 'image/jpeg' } ), complete, warnings } );
 	} catch ( error ) {
 		console.warn( 'hemog:', card.title, error );
 		// whoever wrote a template must learn what is wrong with it
-		self.postMessage( card.template ? { error: error.message || String( error ) } : new Blob( [] ) );
+		self.postMessage( card.template ? { error: error.message || String( error ) } : { image: new Blob( [] ), complete: true, warnings: [] } );
 	}
 };

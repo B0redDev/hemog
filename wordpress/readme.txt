@@ -33,11 +33,11 @@ Published posts and pages without a featured image. A post with a featured image
 
 = Can I make my own design? =
 
-Yes: write a template, in HTML and CSS, in Settings → hemog. "Start from an example" gives you one to change, and the card on that page is redrawn as you type. Templates understand a small set of elements and properties, listed at https://github.com/B0redDev/hemog#templates. Besides the title, your latest photos and your logo, they can show `{{site}}` and, on a post's card, `{{author}}`, `{{date}}`, `{{category}}` and `{{excerpt}}`. Empty the field to go back to the wall.
+Yes. Design it by clicking on the card with `npx hemog preview card.html`, on any computer with Node, and import its files in Settings → hemog. Or write a template there, in HTML and CSS. "Start from an example" gives you one to change, and the card on that page is redrawn as you type. Templates understand a small set of elements and properties, listed at https://github.com/B0redDev/hemog#templates. Besides the title, your latest photos and your logo, they can show `{{site}}` and, on a post's card, `{{author}}`, `{{date}}`, `{{category}}` and `{{excerpt}}`. Empty the field to go back to the wall.
 
 = I have hundreds of old posts. =
 
-They are drawn from the latest, 20 at a time, while an administrator or an editor has an admin page open.
+They are drawn from the latest, 20 at a time, while an administrator or an editor has an admin page open. Until a post has its card, it shows the one of the site.
 
 = The page has no image yet. =
 

@@ -8,7 +8,7 @@
 		return new Promise( ( resolve, reject ) => {
 			worker.onmessage = ( { data } ) => resolve( data );
 			worker.onerror = () => reject( new Error( 'hemog: the drawing worker did not start' ) );
-			worker.postMessage( { card, nonce: apiFetch.nonceMiddleware.nonce } );
+			worker.postMessage( { card, nonce: apiFetch.nonceMiddleware.nonce, fontUrl: window.hemogFont } );
 		} );
 	}
 
@@ -19,11 +19,18 @@
 		}
 	}
 
-	async function run() {
-		if ( busy || refused || document.hidden ) {
+	// one tab at a time, where the browser can tell; elsewhere two of them may draw the same card twice
+	function run() {
+		if ( busy || refused ) {
 			return;
 		}
 		busy = true;
+		const done = () => ( busy = false );
+		const drawing = navigator.locks ? navigator.locks.request( 'hemog', { ifAvailable: true }, ( lock ) => lock && drawAll() ) : drawAll();
+		drawing.then( done, done );
+	}
+
+	async function drawAll() {
 		let worker;
 		let drawn = 0;
 		try {
@@ -34,19 +41,22 @@
 				}
 				worker = worker || new Worker( window.hemogWorker, { type: 'module' } );
 				say( wp.i18n.sprintf( wp.i18n.__( 'Drawing the card of “%s”…', 'hemog-social-cards' ), card.title ) );
-				const image = await draw( worker, card );
-				if ( image.error ) {
+				const drawing = await draw( worker, card );
+				if ( drawing.error ) {
 					refused = true;
 					// translators: %s: what is wrong with the template
-					say( wp.i18n.sprintf( wp.i18n.__( 'Your template could not be drawn: %s', 'hemog-social-cards' ), image.error ) );
+					say( wp.i18n.sprintf( wp.i18n.__( 'Your template could not be drawn: %s', 'hemog-social-cards' ), drawing.error ) );
 					return;
+				}
+				for ( const warning of drawing.warnings ) {
+					window.console.warn( `hemog: ${ card.title }: ${ warning }` );
 				}
 				// an empty card marks one that can't be drawn, so that it doesn't hold up the others
 				await apiFetch( {
-					path: `/hemog/v1/cards/${ card.target }?key=${ card.key }`,
+					path: `/hemog/v1/cards/${ card.target }?key=${ card.key }&complete=${ drawing.complete ? 1 : 0 }`,
 					method: 'POST',
 					headers: { 'Content-Type': 'image/jpeg' },
-					body: image,
+					body: drawing.image,
 				} );
 				drawn++;
 			}
@@ -57,7 +67,6 @@
 			say( '' );
 		} finally {
 			worker?.terminate();
-			busy = false;
 		}
 	}
 
@@ -75,6 +84,7 @@
 		let timer;
 		let drawing = false;
 		let stale = false;
+		let picked; // the bytes of a font that isn't saved yet
 
 		async function paint() {
 			try {
@@ -82,22 +92,24 @@
 				cards[ target ] = cards[ target ] || ( await apiFetch( { path: `/hemog/v1/preview/${ target }` } ) );
 				const card = cards[ target ];
 				worker = worker || new Worker( window.hemogWorker, { type: 'module' } );
-				const image = await draw( worker, {
+				const { image, error, warnings } = await draw( worker, {
 					...card,
 					template: template.value,
 					// without a template it is the wall, which on a post's card has no titles on its photos
 					items: template.value || 'site' === target ? card.items : card.items.map( ( { photo } ) => ( { photo, title: '' } ) ),
+					font: field( 'font' ).value,
+					fontBytes: picked,
 					brand: Object.fromEntries( Object.keys( card.brand ).map( ( name ) => [ name, field( name ).value ] ) ),
 				} );
 				// an error keeps the last good card
-				if ( image.size ) {
+				if ( image?.size ) {
 					const shown = field( 'card' );
 					URL.revokeObjectURL( shown.src );
 					shown.src = URL.createObjectURL( image );
 					shown.hidden = false;
-					problem.textContent = '';
+					problem.textContent = warnings.join( '. ' );
 				} else {
-					problem.textContent = image.error || wp.i18n.__( 'This card could not be drawn.', 'hemog-social-cards' );
+					problem.textContent = error || wp.i18n.__( 'This card could not be drawn.', 'hemog-social-cards' );
 				}
 			} catch ( error ) {
 				worker?.terminate();
@@ -125,6 +137,55 @@
 			timer = setTimeout( redraw, 400 );
 		}
 
+		function setFont( name ) {
+			field( 'font' ).value = name;
+			field( 'font-own' ).hidden = ! name;
+			field( 'font-none' ).hidden = !! name;
+		}
+
+		field( 'font-remove' ).addEventListener( 'click', () => {
+			picked = undefined;
+			setFont( '' );
+			soon();
+		} );
+
+		// a design made in the editor: card.html, card.json and maybe card.font.ttf
+		field( 'import' ).addEventListener( 'change', async ( { target } ) => {
+			const files = [ ...target.files ];
+			const ending = ( end ) => files.find( ( { name } ) => name.toLowerCase().endsWith( end ) );
+			const status = field( 'import-status' );
+			const taken = [];
+			try {
+				const { brand = {} } = ending( '.json' ) ? JSON.parse( await ending( '.json' ).text() ) : {};
+				const font = ending( '.ttf' );
+				if ( font ) {
+					const bytes = await font.arrayBuffer();
+					const { font: name } = await apiFetch( { path: '/hemog/v1/font', method: 'POST', headers: { 'Content-Type': 'font/ttf' }, body: bytes } );
+					picked = new Uint8Array( bytes );
+					setFont( name );
+					taken.push( font.name );
+				}
+				if ( ending( '.html' ) ) {
+					template.value = await ending( '.html' ).text();
+					taken.push( ending( '.html' ).name );
+				}
+				for ( const name of [ 'background', 'text', 'accent' ] ) {
+					if ( /^#[0-9a-f]{6}$/i.test( brand[ name ] ) ) {
+						field( name ).value = brand[ name ];
+					}
+				}
+				if ( ending( '.json' ) ) {
+					taken.push( ending( '.json' ).name );
+				}
+				const lacking = brand.font && ! font ? wp.i18n.sprintf( wp.i18n.__( 'The design has a font of its own: choose %s too.', 'hemog-social-cards' ), brand.font ) : '';
+				status.textContent = [ wp.i18n.sprintf( wp.i18n.__( 'Imported: %s. Save the changes to use it.', 'hemog-social-cards' ), taken.join( ', ' ) ), lacking ].join( ' ' );
+				soon();
+			} catch ( error ) {
+				status.textContent = wp.i18n.sprintf( wp.i18n.__( 'This design could not be imported: %s', 'hemog-social-cards' ), error.message );
+			}
+			target.value = '';
+		} );
+
 		page.addEventListener( 'input', soon ); // the template, the colors and which card
 		field( 'example' ).addEventListener( 'click', async () => {
 			if ( template.value.trim() && ! window.confirm( wp.i18n.__( 'Replace your template with the example?', 'hemog-social-cards' ) ) ) {
@@ -143,4 +204,13 @@
 	$( preview );
 	$( run );
 	$( document ).on( 'heartbeat-tick', run );
+	// in the block editor, as soon as a post is saved: its link may be shared right after
+	let saving = false;
+	window.wp.data?.subscribe( () => {
+		const now = !! window.wp.data.select( 'core/editor' )?.isSavingPost?.();
+		if ( saving && ! now ) {
+			run();
+		}
+		saving = now;
+	} );
 } )( window.jQuery, window.wp.apiFetch );
