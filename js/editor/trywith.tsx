@@ -1,15 +1,22 @@
 // What the cards say here: the title, the photos, the brand and every name the template uses.
 import { useState } from "preact/hooks";
-import { insert } from "./actions.ts";
+import { insert, live } from "./actions.ts";
 import { type Content, type Kind, type Name, asJson, fromJson, namesOf, write } from "./data.ts";
 import { drawAll } from "./drawing.ts";
 import { pieceOf } from "./model.ts";
-import { SAMPLE, images, own, remember, state, update } from "./store.ts";
+import type { File as Piece } from "./design.ts";
+import { SAMPLE, files, fresh, images, own, remember, state, update } from "./store.ts";
 
 function put(content: Partial<Content>) {
   update({ content: { ...state.content, ...content } });
-  remember();
+  if (!live) remember();
   drawAll();
+}
+
+function reset() {
+  for (const all of [own, files, images] as Record<string, unknown>[]) for (const name of Object.keys(all)) delete all[name];
+  fresh.clear();
+  put(SAMPLE);
 }
 
 /** Gives a name a value, on every item when it is one of theirs. */
@@ -18,19 +25,21 @@ function give({ name, each }: Pick<Name, "name" | "each">, value: unknown) {
   put(each ? { items: items.map((item) => write(item, name, value)) } : { data: write(data, name, value) });
 }
 
+const IMAGES = ".svg,.png,.jpg,.jpeg,.webp,.gif";
 const bytesOf = async (files: FileList | null) => (files?.[0] ? new Uint8Array(await files[0].arrayBuffer()) : undefined);
 
-const File = ({ label, name, accept }: { label: string; name: keyof typeof own; accept: string }) => (
+const File = ({ label, name, accept }: { label: string; name: Piece; accept: string }) => (
   <label class="field">
     {label}
     <input
       id={`own-${name}`}
       type="file"
       accept={accept}
-      onChange={async ({ currentTarget: { files } }) => {
-        const bytes = await bytesOf(files);
+      onChange={async ({ currentTarget: { files: picked } }) => {
+        const bytes = await bytesOf(picked);
         if (!bytes) return;
         own[name] = bytes;
+        fresh.set(name, picked![0].name.split(".").at(-1)!.toLowerCase());
         put(name === "photo" ? { photo: "own" } : {});
       }}
     />
@@ -159,7 +168,7 @@ export function TryWith() {
             <label><input type="radio" name="photo" value={photo} disabled={photo === "own" && !own.photo} checked={content.photo === photo} onChange={() => put({ photo })} /> {label}</label>
           ))}
         </div>
-        <File label="Your photo" name="photo" accept="image/*" />
+        <File label="Your photo" name="photo" accept={IMAGES} />
       </fieldset>
       <fieldset>
         <legend>Your brand</legend>
@@ -168,11 +177,11 @@ export function TryWith() {
             <label><input type="color" id={id} value={content[id]} onInput={({ currentTarget }) => put({ [id]: currentTarget.value })} /> {label}</label>
           ))}
         </div>
-        <File label="Logo" name="logo" accept="image/*" />
+        <File label="Logo" name="logo" accept={IMAGES} />
         <File label="Bold font (.ttf)" name="font" accept=".ttf,font/ttf" />
       </fieldset>
-      <button type="button" id="samples" onClick={() => put(SAMPLE)}>Back to the samples</button>
-      <p class="hint">Your files stay in this browser: nothing is uploaded.</p>
+      <button type="button" id="samples" onClick={reset}>Back to the samples</button>
+      <p class="hint">{live ? "All of this is saved beside the template, in the JSON file of the same name. " : ""}Your files stay on this computer: nothing is uploaded.</p>
     </div>
   );
 }

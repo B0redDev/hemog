@@ -1,6 +1,6 @@
 import pytest
 
-from hemog import FALLBACK_FONT, Brand, Item, RenderError, render
+from hemog import FALLBACK_FONT, Brand, Item, RenderError, load, render
 from tests.test_wall import close, pixels
 
 CARD = """<style>
@@ -15,6 +15,33 @@ CARD = """<style>
 </style>
 <img class="cover" src="{{cover}}"><img class="avatar" src="{{avatar}}"><img class="mark" src="{{mark}}">
 <div class="text"><h1>{{title}}</h1><p>{{author}}</p></div>"""
+
+
+def test_a_card_says_what_it_could_not_show():
+    card = render("<h1>{{title}}</h1><p>{{titel}}</p>", "日本 ok")
+    assert card.complete
+    assert card.warnings == (
+        "{{titel}} has no value",
+        "no font has 日本: a brand font that has them would draw them",
+    )
+    assert render("<h1>{{title}}</h1>{{#gone}}{{gone}}{{/gone}}", "Perché\u00a0no?").warnings == ()
+
+
+def test_what_would_be_ignored_is_refused():
+    with pytest.raises(RenderError, match="is it a path"):
+        render("card.html")
+    with pytest.raises(TypeError, match="Brand.logo should be the bytes"):
+        Brand(logo="logo.svg")
+    with pytest.raises(TypeError, match="Item.photo should be the bytes"):
+        Item("cover.jpg")
+
+
+def test_loads_a_design_with_the_brand_beside_it(tmp_path):
+    (tmp_path / "card.html").write_text("<h1>{{title}}</h1>")
+    assert load(tmp_path / "card.html") == ("<h1>{{title}}</h1>", Brand())
+    (tmp_path / "card.json").write_text('{"brand": {"accent": "#00ff00", "font": "card.font.ttf", "logo": ""}, "data": {}}')
+    (tmp_path / "card.font.ttf").write_bytes(FALLBACK_FONT)
+    assert load(str(tmp_path / "card.html")).brand == Brand(accent="#00ff00", font=FALLBACK_FONT)
 
 
 def test_an_item_shows_what_else_it_has(photo):

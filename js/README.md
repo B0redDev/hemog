@@ -53,7 +53,18 @@ Templates take a small part of HTML and CSS, and anything outside it is an error
 npx hemog preview card.html   # --port 4400
 ```
 
-In Astro, return `template` (the text: `import template from "../card.html?raw"`) and `data` from `card`; images in `data` can be imported ones, URLs or bytes. In EmDash, `hemog({ template: "src/card.html" })` takes a path, and the template sees `{{site}}`, `{{date}}`, `{{author}}` and `{{entry}}`.
+It saves `card.html`, and `card.json` beside it with your colors, logo and font. `load` reads both, where there is a file system:
+
+```js
+import { load } from "hemog/node";
+
+const { template, brand } = load("card.html");
+const { jpeg, complete, warnings } = await render(template, { brand, title: "Hello" });
+```
+
+`warnings` says what the card could not show, such as a name without a value.
+
+In Astro, return `...load("src/card.html")` and `data` from `card` (on Cloudflare, `import template from "../card.html?raw"`); images in `data` can be imported ones, URLs or bytes. In EmDash, `hemog({ template: "src/card.html" })` takes a path and reads `card.json` too, and the template sees `{{site}}`, `{{date}}`, `{{author}}` and `{{entry}}`.
 
 `brand.font` is the bold font and `brand.fontRegular` the one of a template's regular text.
 

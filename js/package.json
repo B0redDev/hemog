@@ -9,6 +9,7 @@
   "sideEffects": false,
   "exports": {
     ".": { "types": "./index.d.ts", "workerd": "./workerd.js", "default": "./index.js" },
+    "./node": { "types": "./node.d.ts", "default": "./node.js" },
     "./astro": { "types": "./astro.d.ts", "default": "./astro.js" },
     "./emdash": { "types": "./emdash.d.ts", "default": "./emdash.js" }
   },

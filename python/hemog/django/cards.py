@@ -1,14 +1,15 @@
 """Signed card URLs: the token holds everything drawn, so new content or a new look means a new URL."""
 
 import hashlib
-from functools import cache
+from dataclasses import replace
+from functools import cache, wraps
 from pathlib import Path
 
 from django.conf import settings
 from django.core import signing
 from django.urls import reverse
 
-from hemog import Brand
+from hemog import Brand, load as load_design
 
 SALT = "hemog.card"
 MAX_ITEMS = 12  # the boxes of the largest wall
@@ -16,20 +17,32 @@ FILES = ("font", "font_regular", "logo", "backdrop")
 VERSION = 1  # bump it when the drawing changes
 
 
-@cache
+def settled(load):
+    """Loads once, or every time while developing, when the files are the ones being worked on."""
+    kept = cache(load)
+
+    @wraps(load)
+    def get():
+        return load() if settings.DEBUG else kept()
+
+    get.cache_clear = kept.cache_clear
+    return get
+
+
+@settled
 def brand():
     """The HEMOG setting's brand: colors as they are, `font`, `font_regular`, `logo` and `backdrop` read from paths."""
     options = getattr(settings, "HEMOG", {})
-    return Brand(
-        **{
-            key: Path(value).read_bytes() if key in FILES else value
-            for key, value in options.items()
-            if key not in ("template", "site")
-        }
-    )
+    own = {
+        key: Path(value).read_bytes() if key in FILES else value
+        for key, value in options.items()
+        if key not in ("template", "site")
+    }
+    # what the editor saved with the template, unless the setting says otherwise
+    return replace(load_design(options["template"]).brand, **own) if options.get("template") else Brand(**own)
 
 
-@cache
+@settled
 def template():
     """The text of the file at HEMOG["template"], or "" to draw walls."""
     path = getattr(settings, "HEMOG", {}).get("template")
@@ -40,7 +53,7 @@ def site():
     return getattr(settings, "HEMOG", {}).get("site", "")
 
 
-@cache
+@settled
 def look():
     """A digest of the brand and template: changing them changes every URL, past the caches of the old images."""
     look = brand()
@@ -61,6 +74,9 @@ def value(item, key):
 
 
 def row(item):
+    if not (("photo" in item) if isinstance(item, dict) else hasattr(item, "photo")):
+        has = ", ".join(item) if isinstance(item, dict) else type(item).__name__
+        raise ValueError(f"an item needs a photo, even an empty one: this has {has}")
     photo = value(item, "photo")
     fields = [str(getattr(photo, "name", photo) or ""), str(value(item, "title")), str(value(item, "badge"))]
     more = plain(value(item, "data") or {}) if template() else {}

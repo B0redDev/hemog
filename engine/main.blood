@@ -37,7 +37,7 @@ priv fn render(input: [u8], mut laps: Vec<u64>) -> Drawn needs { std.tasks.Tasks
     let (wall, whole): (Vec<u8>, bool) = if p.places.len() > 0 { tilted(p, input, mut laps) } else { ([], true) }
     let jpeg = p.finish(input, move wall, mut laps)?
     laps.push(std.perf.now_ns())
-    Drawn { jpeg: move jpeg, complete: p.complete && whole }
+    Drawn { jpeg: move jpeg, complete: p.complete && whole, notes: p.notes.clone() }
 }
 
 priv fn ms(from: u64, to: u64) -> str {
@@ -77,11 +77,12 @@ priv fn run(args: view Vec<str>) -> u8
     let laps: Vec<u64> = []
     let card = render(input, mut laps)?
     std.sys.Stdio.write_out(card.jpeg)?
+    for note in card.notes { std.sys.Stdio.eprintln(note) }
     if card.complete { 0 } else { 3 }
 }
 
 /// Reads a frame (see card.blood) from stdin and writes a JPEG to stdout.
-/// Exits 0 when the card is complete, 3 when a photo was missing or broken, 1 on bad input.
+/// What the card could not show is on stderr, a line each. Exits 0 when the card is complete, 3 when a photo was missing or broken, 1 on bad input.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     try { provide { std.tasks.PoolTasks } { run(args)? } } catch {

@@ -29,15 +29,20 @@ priv fn render_here(input: [u8]) -> Drawn fails { BadInput } {
     let (wall, whole): (Vec<u8>, bool) = if p.places.len() > 0 { tilted_here(p, input) } else { ([], true) }
     let laps: Vec<u64> = []
     let jpeg = p.finish(input, move wall, mut laps)?
-    Drawn { jpeg: move jpeg, complete: p.complete && whole }
+    Drawn { jpeg: move jpeg, complete: p.complete && whole, notes: p.notes.clone() }
 }
 
 /// Draws the card of a frame into `out`. Returns the bytes written × 4, plus 0 when the card is
-/// complete, 1 when a photo was missing or broken, 2 when `out` holds an error message instead.
+/// complete, 1 when a photo was missing or broken, 2 when `out` holds an error message instead. After the
+/// JPEG come the notes, a line each, and their length as a little-endian u32.
 @export("hemog_render")
 pub fn hemog_render(input: [u8], mut out: [u8]) -> i64 {
     let (bytes, status) = try {
         let card = render_here(input)?
+        let notes = std.text.join(card.notes, "\n")
+        card.jpeg.push_bytes(std.bytes.of_str(notes))
+        let n = notes.len().to_u32()
+        for k in 0..4u32 { card.jpeg.push(((n >> (k * 8)) & 255).to_u8()) }
         (move card.jpeg, if card.complete { 0i64 } else { 1i64 })
     } catch {
         BadInput { reason } => (std.bytes.of_str(reason), 2i64)

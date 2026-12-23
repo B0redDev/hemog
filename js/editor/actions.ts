@@ -1,7 +1,8 @@
 // Everything that can be done to the template, to its file and to what is chosen.
 import { drawAll, drawOne } from "./drawing.ts";
 import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, within } from "./model.ts";
-import { boxes, recall, state, update } from "./store.ts";
+import { FILES, fromJson } from "./design.ts";
+import { SAMPLE, boxes, design, files, fresh, own, recall, state, unsaved, update } from "./store.ts";
 
 /** ?live: the template is a file that `hemog preview` serves and saves. */
 export const live = new URLSearchParams(location.search).has("live");
@@ -181,6 +182,7 @@ export function startFrom(name: string) {
 // as a text field has it, or a file with Windows line endings would never look saved
 const tidy = (text: string) => text.replace(/\r\n?/g, "\n");
 
+/** Saves the template, and beside it the brand and what the card is tried with. */
 export async function save() {
   const { text } = state.model;
   if (!live) {
@@ -189,33 +191,72 @@ export async function save() {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     return;
   }
-  const response = await fetch("/file", { method: "PUT", body: text }).catch(() => null);
-  if (!response?.ok) return update({ trouble: "couldn't be saved: is `hemog preview` still running?" });
-  update({ stored: text, conflict: false, trouble: "" });
+  const put = async (path: string, body: BodyInit) => {
+    const response = await fetch(path, { method: "PUT", body });
+    if (!response.ok) throw new Error(path);
+    return response.text();
+  };
+  try {
+    if (!state.foreign) {
+      for (const [name, ending] of fresh) {
+        files[name] = await put(`/beside/${name}?ending=${ending}`, own[name] as Uint8Array<ArrayBuffer>);
+        fresh.delete(name);
+      }
+      const json = design();
+      if (json !== disk.json) await put("/file.json", (disk.json = json));
+      state.kept = json;
+    }
+    await put("/file", text);
+    disk.text = text;
+    update({ stored: text, conflict: false, trouble: "" });
+  } catch {
+    update({ trouble: "couldn't be saved: is `hemog preview` still running?" });
+  }
 }
 
-let disk = "";
-export function takeFile() {
-  update({ stored: disk, conflict: false });
-  change(disk, { chosen: titleOf(disk), places: [] });
+const disk = { text: "", json: "" }; // as they were last read or written
+let opened = false;
+
+/** Takes what is on the disk, in the place of what is here. */
+export async function takeFile() {
+  const { text, json } = disk;
+  const read = json ? fromJson(json, SAMPLE) : { content: SAMPLE, files: {} };
+  state.foreign = !read;
+  if (read && (json || opened)) {
+    for (const name of FILES) {
+      delete own[name];
+      delete files[name];
+      const response = read.files[name] && (await fetch(`/beside/${name}`).catch(() => null));
+      if (response && response.ok) own[name] = new Uint8Array(await response.arrayBuffer());
+      else if (name === "photo") read.content.photo = "wide";
+    }
+    Object.assign(files, read.files);
+    fresh.clear();
+    state.content = read.content;
+  }
+  update({ stored: text, kept: design(), conflict: false });
+  if (!opened) {
+    opened = true;
+    show(text, titleOf(text), []);
+    if (!text.trim()) openStarts();
+  } else if (text !== state.model.text) change(text, { chosen: titleOf(text), places: [] });
+  else drawAll();
 }
-export const keepMine = () => update({ stored: disk, conflict: false });
+export const keepMine = () => update({ stored: disk.text, conflict: false });
 
 async function load() {
-  const response = await fetch("/file").catch(() => null);
+  const [page, beside] = await Promise.all(["/file", "/file.json"].map((path) => fetch(path).catch(() => null)));
   // gone for a moment, or for good: what is here stays, and the next save brings it back
-  if (!response?.ok) return update({ trouble: "The file can't be read." });
-  disk = tidy(await response.text());
-  update({ name: decodeURIComponent(response.headers.get("x-file-name") ?? ""), trouble: "" });
-  if (disk === state.stored && past.length) return;
-  const { text } = state.model;
-  // changes here that aren't in the file are never thrown away
-  if (text !== state.stored && text !== disk) return update({ conflict: true });
-  if (text) return takeFile();
-  recall();
-  update({ stored: disk });
-  show(disk, titleOf(disk), []);
-  if (!disk.trim()) openStarts();
+  if (!page?.ok) return update({ trouble: "The file can't be read." });
+  const text = tidy(await page.text());
+  const json = beside?.ok ? await beside.text() : "";
+  update({ name: decodeURIComponent(page.headers.get("x-file-name") ?? ""), trouble: "" });
+  if (opened && text === disk.text && json === disk.json) return;
+  // changes here that aren't in the files are never thrown away
+  const mine = opened && unsaved() && !(text === state.model.text && json === disk.json);
+  Object.assign(disk, { text, json });
+  if (mine) return update({ conflict: true });
+  return takeFile();
 }
 
 export async function open() {
@@ -225,7 +266,7 @@ export async function open() {
     return show(text, titleOf(text), []);
   }
   addEventListener("beforeunload", (event) => {
-    if (state.model.text !== state.stored) event.preventDefault();
+    if (unsaved()) event.preventDefault();
   });
   const events = new EventSource("/events");
   // also after a reconnection, so that a save made meanwhile isn't missed

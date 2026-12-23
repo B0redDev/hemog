@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { load } from "hemog/node";
 import { definePlugin } from "emdash";
 import { pluginResponse } from "emdash/plugin";
 
@@ -17,16 +18,19 @@ const KEEP = 20; // cards
  * travel to the site as JSON: so the brand's files are read here and sent along.
  */
 export function hemog({ collections = ["posts"], shape, brand = {}, template } = {}) {
-  const inlined = Object.entries(brand).map(([key, value]) => [
+  // the brand saved with the template, then what is given here
+  const design = template && load(template);
+  const own = Object.entries(brand).map(([key, value]) => [key, FILES.includes(key) && value ? readFileSync(value) : value]);
+  const inlined = Object.entries({ ...design?.brand, ...Object.fromEntries(own) }).map(([key, value]) => [
     key,
-    FILES.includes(key) && value ? readFileSync(value).toString("base64") : value,
+    FILES.includes(key) && value ? value.toString("base64") : value,
   ]);
   return {
     id: ID,
     version: VERSION,
     format: "native",
     entrypoint: "hemog/emdash",
-    options: { collections, shape, brand: Object.fromEntries(inlined), template: template && readFileSync(template, "utf8") },
+    options: { collections, shape, brand: Object.fromEntries(inlined), template: design?.template },
   };
 }
 
@@ -71,11 +75,15 @@ export function createPlugin({ collections = ["posts"], shape, brand = {}, templ
         title: entry && !template ? "" : titleOf(item),
       })),
     );
-    if (!template) return wall(title, items, { shape, brand: look });
+    const warn = (card) => {
+      for (const warning of card.warnings) ctx.log?.warn(`${title}: ${warning}`);
+      return card;
+    };
+    if (!template) return warn(await wall(title, items, { shape, brand: look }));
     const date = entry?.publishedAt && String(entry.publishedAt).slice(0, 10);
     const author = entry?.data.author;
     const data = { site: ctx.site.name, entry: !!entry, ...(date && { date }), ...(typeof author === "string" && { author }) };
-    return render(template, { title, items, brand: look, data });
+    return warn(await render(template, { title, items, brand: look, data }));
   }
 
   /** The card of an entry, or of the site. */
@@ -95,7 +103,7 @@ export function createPlugin({ collections = ["posts"], shape, brand = {}, templ
       // a photo that couldn't be read may be back soon
       drawing.then(({ complete }) => complete || cards.delete(key), () => cards.delete(key));
     }
-    return (await drawing).jpeg;
+    return drawing;
   }
 
   return definePlugin({
@@ -127,7 +135,8 @@ export function createPlugin({ collections = ["posts"], shape, brand = {}, templ
         methods: ["GET", "HEAD"],
         request: { body: "none" },
         response: "raw",
-        cacheControl: "public, max-age=3600, stale-while-revalidate=86400",
+        // the same for every card, also one without a photo that may be back soon: those already drawn are kept here
+        cacheControl: "public, max-age=600, stale-while-revalidate=600",
         // the query only points at an entry: what a card says comes from the database, never from the URL
         handler: async (ctx) => {
           const query = new URL(ctx.request.url).searchParams;
@@ -137,7 +146,7 @@ export function createPlugin({ collections = ["posts"], shape, brand = {}, templ
             entry = await ctx.content.get(collection ?? "", id ?? "").catch(() => null);
             if (entry?.status !== "published") return pluginResponse({ status: 404 });
           }
-          const jpeg = await card(ctx, entry, entry ? entry.locale : query.get("locale"));
+          const { jpeg } = await card(ctx, entry, entry ? entry.locale : query.get("locale"));
           return pluginResponse({ headers: { "content-type": "image/jpeg" }, body: { kind: "bytes", value: jpeg } });
         },
       },

@@ -18,6 +18,16 @@ Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, f
 
 > **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process or WebAssembly instance, so a photo that crashes the engine costs you one card, not your server.
 
+## Try it
+
+With Node 20 or later, and no photo or logo of your own needed:
+
+```sh
+npx hemog preview card.html
+```
+
+It opens the [editor](#templates) at the address it prints. When you like the card, **Use it…** gives you the code for your site.
+
 ## Pick your platform
 
 | | Install | You write |
@@ -43,6 +53,8 @@ npx hemog preview card.html
 ![The editor: the elements of the card on the left, the card in the middle with its title chosen, its controls on the right, and below the same card with a short title, a very long one, without a photo and with only a title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/editor.webp)
 
 Drag anything on the card to move it, and its squares to resize it: the rest stays where it is. It snaps to the margins, to the middle and to what is beside it, and holds on to the nearest corner, so that a longer title grows away from the edge instead of over it. The list on the left changes what is over what. Below the card, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. **Try with…** has a field for every name in the template, so that you see the card with your own content, one value at a time or pasted as JSON. A name of your own, such as `platform`, goes on the card as you add it. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
+
+**Save** writes `card.html`, and beside it `card.json` with your colors, logo and font, so that your site draws the card you saw. Keep the files together. **Use it…** has the code for each platform, with the names of your template already in it, and says which of them a platform can't fill.
 
 | `cover.html` | `article.html` |
 |---|---|
@@ -75,15 +87,17 @@ The [five templates](https://github.com/B0redDev/hemog/tree/main/js/templates) t
 
 | | |
 |---|---|
-| WordPress | Paste it in **Settings → hemog**, which has its own live preview with your posts |
+| WordPress | **Settings → hemog → Import a design**, with a live preview of your posts |
 | EmDash | `hemog({ template: "src/card.html" })` |
-| Astro | `import template from "../card.html?raw"`, then `card(() => ({ template, title, items, data }))` |
 | Django | `HEMOG = {"template": BASE_DIR / "card.html"}`, and `{% og_image post.title items author=post.author %}` |
-| Python | `render(html, title, items, data={"author": "Ada"})` |
-| JavaScript | `await render(html, { title, items, data: { author: "Ada" } })` |
-| PHP | `Hemog::render($html, $title, $items, ['author' => 'Ada'])` |
+| Astro | `const design = load("src/card.html")` from `hemog/node`, then `card(() => ({ ...design, title, items, data }))` |
+| JavaScript | `const { template, brand } = load("card.html")` from `hemog/node`, then `await render(template, { brand, title, items, data })` |
+| Python | `design = load("card.html")`, then `render(design.template, title, items, data={"author": "Ada"}, brand=design.brand)` |
+| PHP | `$design = Hemog::load('card.html')`, then `Hemog::render($design->template, $title, $items, ['author' => 'Ada'], $design->brand)` |
 
-It is a small part of HTML and CSS on purpose, and it comes out very close to what a browser shows. Anything outside it is an error that names the culprit, so a card never comes out quietly wrong.
+EmDash and Django read `card.json` by themselves, and what you set there wins over it. `load` needs a file system: on Cloudflare, import the template with `?raw` and pass the brand yourself.
+
+It is a small part of HTML and CSS on purpose, and it comes out very close to what a browser shows. Anything outside it is an error that names the culprit. What your content can't show is in the card's [`warnings`](#when-something-goes-wrong).
 
 ### Names
 
@@ -91,7 +105,7 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 - `{{#items}}…{{/items}}` repeats for every item, with its `{{title}}`, `{{badge}}` and `{{photo}}`. `{{items.0.photo}}` picks one. An item can have any other name too, such as `{{topic}}`: see below.
 - `{{logo}}` and `{{backdrop}}`, from the brand.
 - Everything you pass in `data`. Bytes there are images: `<img src="{{avatar}}">`. PHP wraps them in `new Image($bytes)`; Django's tag takes only text.
-- What else an item has: `{ photo, title, topic: "Zelda" }` in JavaScript and Astro, `Item(photo, title, data={"topic": "Zelda"})` in Python and PHP (`data: ['topic' => 'Zelda']`), and a `data` in each item in Django, whose signed URLs can be read by anyone.
+- What else an item has: `{ photo, title, topic: "Travel" }` in JavaScript and Astro, `Item(photo, title, data={"topic": "Travel"})` in Python and PHP (`data: ['topic' => 'Travel']`), and a `data` in each item in Django, whose signed URLs can be read by anyone.
 - WordPress adds `site`, and for posts `author`, `date`, `category` and `excerpt`. EmDash adds `site`, and for entries `author` and `date`. Django adds `site` when `HEMOG` has it.
 
 `{{#name}}…{{/name}}` also shows its inside only when there is a value, and `{{^name}}…{{/name}}` only when there isn't. What a name holds is always text, never HTML.
@@ -113,16 +127,16 @@ Later elements go over earlier ones. An `img` fills its box, cropped, and names 
 
 1. Download [hemog-wordpress.zip](https://github.com/B0redDev/hemog/releases/latest/download/hemog-wordpress.zip).
 2. Upload it in **Plugins → Add New → Upload Plugin** and activate it.
-3. Choose your colors in **Settings → hemog**, or write [your own template](#templates). The logo is your theme's Site Logo.
+3. Choose your colors in **Settings → hemog**, or import [a design of your own](#templates). The logo is your theme's Site Logo.
 
 | Page | Image |
 |---|---|
 | Any page your SEO plugin gives an image | That one, always |
 | A post or page with a featured image | Its featured image |
-| A post or page without one | A card with its title over your latest photos |
+| A post or page without one | A card with its title over your latest photos. Until it is drawn, the site's card |
 | Home page, archives, search | A card with the site's name over your latest posts |
 
-Many hosts don't let PHP run programs, so your browser draws the cards in the background while you are in the admin, usually a few seconds after you publish. They are stored as ordinary JPEG files in `wp-content/uploads/hemog`. Old posts are drawn 20 at a time while an administrator or an editor has the admin open.
+Many hosts don't let PHP run programs, so your browser draws the cards in the background while you are in the admin, usually a few seconds after you publish. Authors draw those of their own posts; administrators and editors draw all of them, 20 old posts at a time. A card drawn while a photo was missing is drawn again later. They are stored as ordinary JPEG files in `wp-content/uploads/hemog`, which keep their names when they change.
 
 It needs WordPress 6.5 and PHP 7.4, and was tested with Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework and Slim SEO. If you use a page cache, empty it once after installing.
 
@@ -207,6 +221,7 @@ Path("card.jpg").write_bytes(card.jpeg)
 ## JavaScript
 
 ```js
+// card.mjs
 import { readFile, writeFile } from "node:fs/promises";
 import { wall } from "hemog";
 
@@ -258,13 +273,23 @@ The **brand** is what makes the cards yours. Every part is optional:
 | `logo` | | SVG, PNG, WebP or JPEG, drawn up to 520×64 |
 | `backdrop` | | An image behind everything, 1200×630 |
 
-Files are paths in Django and EmDash, and their contents everywhere else.
+Files are paths in Django and EmDash, and their contents everywhere else: a path there is an error.
 
 **Photos** can be JPEG, PNG, WebP or GIF. The WordPress plugin also takes AVIF. Put the most important first: they get the best places. Twelve fill the largest wall, and a shorter list repeats at the edges.
 
-**When something goes wrong**, a missing or broken photo is left out and `card.complete` is false: keep that card briefly and draw it again later. Unusable input, a crash or a timeout raises `RenderError`.
-
 **Keep the cards you draw**, in a file or a cache. The WordPress plugin does it for you.
+
+### When something goes wrong
+
+- **A photo is missing or broken:** it is left out, and `card.complete` is false. Keep that card briefly and draw it again later.
+- **Something can't be shown:** the card is drawn without it, and `card.warnings` says what, such as `{{titel}} has no value` or `no font has 你好`. Django logs them as `hemog`, Astro and EmDash in their own logs, and the editor shows them under the card.
+- **The input can't be used:** a mistake in the template, an unknown option, or a path where the contents of a file should be is an error that names it. So is a crash or a timeout, as a `RenderError`.
+
+In Django, `manage.py check` draws a card and tells you what is wrong with `HEMOG` before a visitor finds out.
+
+### When a network shows an old card
+
+Social networks remember an image by its URL. WordPress, EmDash and Django give a changed card a new one. With a URL of your own, such as `/og.jpg`, change it when the card changes: `/og.jpg?v=2`. Then ask the network to look again, with [Facebook's debugger](https://developers.facebook.com/tools/debug/) or [LinkedIn's inspector](https://www.linkedin.com/post-inspector/).
 
 ## Speed
 
@@ -293,9 +318,9 @@ hemog's times include starting its process. Takumi lays out far more HTML and CS
 
 - Cards are 1200×630 JPEGs.
 - Photos over 32 megapixels are left out.
-- Fonts must be static TrueType (`.ttf`). No kerning, ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped.
+- Fonts must be static TrueType (`.ttf`). No kerning, ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped, with a warning.
 - SVG logos can't use `<text>`, masks, clip paths or radial gradients.
-- The native engine needs Linux x86-64 with AVX2 and glibc 2.34 or later, so not Alpine. The macOS arm64 build is untested.
+- The native engine needs Linux x86-64 with AVX2 and glibc 2.34 or later, so not Alpine. On macOS and Windows, use the npm package.
 
 ## Development
 

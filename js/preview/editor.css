@@ -168,6 +168,9 @@ dialog { width: min(68rem, 100vw - 2rem); max-height: calc(100dvh - 2rem); borde
 dialog::backdrop { background: #000000b3; }
 dialog .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
 #gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+#uses > * + * { margin-top: 0.75rem; }
+#uses .seg { flex-wrap: wrap; }
+#snippet { margin-bottom: 0; border: 1px solid var(--line); background: var(--field); padding: 0.75rem 1rem; overflow: auto; font: 0.8125rem/1.6 var(--mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 #guide li { margin: 0.75rem 0; color: var(--muted); }
 #guide code { font: inherit; color: var(--ink); overflow-wrap: anywhere; }
 

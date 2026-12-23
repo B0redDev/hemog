@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { RenderError, render, wall } from "hemog";
+import { load } from "hemog/node";
 import { frame } from "../core.js";
 
 const native = fileURLToPath(new URL("../../python/hemog/bin/hemog", import.meta.url));
@@ -35,6 +38,28 @@ test("a template draws the same bytes as the native engine", { skip: !existsSync
   const { stdout, status } = spawnSync(native, { input: frame(options.title, items, { ...options, template: text }) });
   assert.equal(status, 0);
   assert.ok(stdout.equals((await render(text, options)).jpeg));
+});
+
+test("a card says what it could not show, and what would be ignored is refused", async () => {
+  const { complete, warnings } = await render("<h1>{{title}}</h1><p>{{titel}}</p>", { title: "日本 ok" });
+  assert.ok(complete);
+  assert.deepEqual(warnings, ["{{titel}} has no value", "no font has 日本: a brand font that has them would draw them"]);
+  assert.deepEqual((await wall("Perché no? 日", [])).warnings, ["no font has 日: a brand font that has them would draw them"]);
+  await assert.rejects(render("card.html"), /is it a path/);
+  await assert.rejects(render("<p></p>", { accent: "#ffffff" }), /unknown option: accent, which goes in brand/);
+  await assert.rejects(wall("A", [], { brand: { logo: "logo.svg" } }), /brand.logo should be the bytes/);
+  await assert.rejects(wall("A", [], { brand: { acent: "#ffffff" } }), /unknown option: brand.acent/);
+  await assert.rejects(wall("A", [{ photo: "a.jpg" }]), /the photo of item 0 should be the bytes/);
+});
+
+test("a design is loaded with the brand saved beside it", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "hemog-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, "my card.html"), "<h1>{{title}}</h1>");
+  assert.deepEqual(load(join(folder, "my card.html")), { template: "<h1>{{title}}</h1>", brand: {} });
+  writeFileSync(join(folder, "my card.json"), '{"brand": {"accent": "#00ff00", "logo": "my card.logo.svg", "font": ""}}');
+  writeFileSync(join(folder, "my card.logo.svg"), "<svg/>");
+  assert.deepEqual(load(join(folder, "my card.html")).brand, { accent: "#00ff00", logo: Buffer.from("<svg/>"), font: "" });
 });
 
 test("an item shows any other field that it has, and an image among them", async () => {

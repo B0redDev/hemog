@@ -12,6 +12,7 @@ from PIL import Image
 
 from hemog.django import cards
 from hemog.django.cards import card_url
+from hemog.django.checks import check_cards
 from tests.test_wall import close
 
 # a photo, then a red box when there is an author and a green one when there is a site
@@ -67,6 +68,42 @@ def test_items_carry_their_own_data_when_there_is_a_template(photo, template_set
     url = card_url("A", [{"photo": name, "data": {"day": date(2026, 1, 2), "draft": None}, "secret": "x"}, {"photo": name}])
     assert cards.load(token(url))[2] == [[name, "", "", {"day": "2026-01-02"}], [name, "", ""]]
     assert Client().get(url).status_code == 200
+
+
+def test_the_brand_saved_with_the_template_is_the_default(tmp_path):
+    (tmp_path / "card.html").write_text(TEMPLATE)
+    (tmp_path / "card.json").write_text('{"brand": {"accent": "#00ff00", "text": "#111111"}}')
+    with override_settings(HEMOG={"template": tmp_path / "card.html", "accent": "#0000ff"}):
+        forget()
+        assert (cards.brand().accent, cards.brand().text) == ("#0000ff", "#111111")
+    forget()
+
+
+@pytest.mark.parametrize(
+    ("setting", "says"),
+    [
+        ({}, None),
+        ({"accnt": "#ffffff"}, "accnt"),
+        ({"logo": "/nowhere/logo.svg"}, "/nowhere/logo.svg"),
+        ({"accent": "red"}, "red"),
+        ({"template": "bad.html"}, "span"),
+    ],
+)
+def test_the_check_finds_what_is_wrong_with_the_setting(tmp_path, monkeypatch, setting, says):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "bad.html").write_text("<span>x</span>")
+    with override_settings(HEMOG=setting):
+        forget()
+        found = check_cards(None)
+    forget()
+    assert [error.is_serious() for error in found] == ([True] if says else [])
+    assert not says or says in found[0].msg
+
+
+def test_an_item_without_a_photo_key_is_refused():
+    with pytest.raises(ValueError, match="this has image, title"):
+        card_url("A", [{"image": "a.jpg", "title": "A"}])
+    assert cards.load(token(card_url("A", [{"photo": None}])))[2] == []
 
 
 def test_tokens_carry_extra_data_only_when_there_is_some():

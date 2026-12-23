@@ -32,6 +32,7 @@ export function frame(title, items, { shape = "portrait", brand = {}, quality = 
   // only a template has regular text: a wall's frame stays as it was
   const regular = template === undefined ? [] : [bytes(ownRegular), (fallbackRegular ??= decode(fontRegular))];
   const parts = [card, bytes(own), fallback, bytes(logo), bytes(backdrop), ...regular, ...items.map(({ photo }) => bytes(photo)), ...extra.map(bytes)];
+  for (const [i, { photo }] of items.entries()) if (photo != null) bytesOnly(photo, `the photo of item ${i}`);
   const input = new Uint8Array(parts.reduce((size, part) => size + 4 + part.length, 0));
   const view = new DataView(input.buffer);
   let at = 0;
@@ -41,6 +42,26 @@ export function frame(title, items, { shape = "portrait", brand = {}, quality = 
     at += 4 + part.length;
   }
   return input;
+}
+
+const COLORS = ["background", "text", "accent"];
+const FILES = ["font", "fontRegular", "logo", "backdrop"];
+
+/** Refuses what would otherwise be left out of the card without a word. */
+function check(options = {}, known) {
+  for (const name of Object.keys(options)) {
+    if (known.includes(name) || options[name] === undefined) continue;
+    throw new TypeError(`unknown option: ${name}${[...COLORS, ...FILES].includes(name) ? `, which goes in brand: { brand: { ${name} } }` : ""}`);
+  }
+  for (const [name, value] of Object.entries(options.brand ?? {})) {
+    if (value == null || value === "") continue;
+    if (FILES.includes(name)) bytesOnly(value, `brand.${name}`);
+    else if (!COLORS.includes(name)) throw new TypeError(`unknown option: brand.${name}`);
+  }
+}
+
+function bytesOnly(value, what) {
+  if (!isBytes(value)) throw new TypeError(`${what} should be the bytes of a file, not ${typeof value === "string" ? "a string: read the file first" : `a ${typeof value}`}`);
 }
 
 /** `wall` and `render` on a compiled engine, which `load` resolves to on first use. */
@@ -68,17 +89,24 @@ export function engine(load) {
     return { data, complete: status === 0 };
   }
   async function draw(input) {
-    const { data: jpeg, complete } = await run("hemog_render", input);
-    return { jpeg, complete };
+    const { data, complete } = await run("hemog_render", input);
+    // after the JPEG, what it could not show, and how long that is
+    const end = data.length - 4;
+    const notes = new DataView(data.buffer).getUint32(end, true);
+    const warnings = new TextDecoder().decode(data.subarray(end - notes, end)).split("\n").filter(Boolean);
+    return { jpeg: data.slice(0, end - notes), complete, warnings };
   }
   return {
     async wall(title, items, options) {
+      check(options, ["shape", "brand", "quality"]);
       if (options?.shape && !["portrait", "landscape"].includes(options.shape)) {
         throw new TypeError(`unknown shape: ${options.shape}`);
       }
       return draw(frame(title, [...items], options));
     },
-    async render(template, { title = "", items = [], data, brand, quality } = {}) {
+    async render(template, options = {}) {
+      check(options, ["title", "items", "data", "brand", "quality"]);
+      const { title = "", items = [], data, brand, quality } = options;
       if (typeof template !== "string" || !template) throw new TypeError("the template must be the HTML text, not empty");
       return draw(frame(title, [...items], { template, data, brand, quality }));
     },

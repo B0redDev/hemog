@@ -11,6 +11,15 @@ async function read(photo, base) {
       // deployed: fetch it from the site instead
     }
   }
+  // a path on the site is a file in public/ while there is no site yet
+  if (typeof photo === "string" && photo.startsWith("/") && !photo.startsWith("//") && !photo.split("/").includes("..")) {
+    try {
+      const { readFile } = await import("node:fs/promises");
+      return await readFile(`public${decodeURI(photo.split(/[?#]/, 1)[0])}`);
+    } catch {
+      // deployed, or drawn by a route of its own
+    }
+  }
   try {
     const response = await fetch(new URL(photo.src ?? photo, base));
     return response.ok ? await response.arrayBuffer() : null;
@@ -34,11 +43,13 @@ async function readData(data, base, template) {
 /** An endpoint that draws the card `describe` returns. */
 export function card(describe) {
   return async function GET(context) {
-    const { title, items, template, data, ...options } = await describe(context);
+    const { title, items = [], template, data, shape, ...options } = await describe(context);
     const photos = await Promise.all([...items].map(async ({ photo, ...item }) => ({ ...(template ? await readData(item, context.url, template) : item), photo: await read(photo, context.url) })));
-    const { jpeg, complete } = template
+    const { jpeg, complete, warnings } = template
       ? await render(template, { ...options, title, items: photos, data: await readData(data, context.url, template) })
-      : await wall(title, photos, options);
+      : await wall(title, photos, { ...options, shape });
+    for (const warning of warnings) console.warn(`hemog: ${context.url.pathname}: ${warning}`);
+    if (!complete) console.warn(`hemog: ${context.url.pathname}: a photo couldn't be read, so the card is drawn without it`);
     // an incomplete card may be missing a photo that will be back soon
     const age = complete ? 86400 : 600;
     return new Response(jpeg, { headers: { "Content-Type": "image/jpeg", "Cache-Control": `public, max-age=${age}` } });

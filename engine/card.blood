@@ -23,7 +23,8 @@ pub struct Card {
     pub items: Vec<Item>
 }
 
-pub struct Drawn { pub jpeg: Vec<u8>, pub complete: bool }
+/// `notes` say what a card could not show, a line each: it is drawn all the same.
+pub struct Drawn { pub jpeg: Vec<u8>, pub complete: bool, pub notes: Vec<str> }
 
 priv fn split(input: [u8]) -> Vec<Part> fails { BadInput } {
     let parts: Vec<Part> = []
@@ -102,6 +103,7 @@ pub struct Plan {
     /// How the photos are printed.
     pub dots: Dots
     pub complete: bool
+    pub notes: Vec<str>
 }
 
 pub fn plan(input: [u8]) -> Plan fails { BadInput } {
@@ -126,7 +128,15 @@ priv fn hang(input: [u8], move parts: Vec<Part>, move card: Card, move faces: Fa
     }
     if shown.len() == 0 { places.clear() }
     let complete = shown.len() == wanted
-    Plan { parts: move parts, card: move card, faces: move faces, wall: move wall, places: move places, shown: move shown, dots: Dots {}, complete }
+    let lost = ""
+    faces.lacking(card.title, mut lost)
+    for i in shown {
+        faces.lacking(card.items[i].title, mut lost)
+        faces.lacking(card.items[i].badge, mut lost)
+    }
+    let notes: Vec<str> = []
+    if !lost.is_empty() { notes.push(no_font(lost)) }
+    Plan { parts: move parts, card: move card, faces: move faces, wall: move wall, places: move places, shown: move shown, dots: Dots {}, complete, notes: move notes }
 }
 
 /// Draws the photo box of a place. A short list repeats in the boxes at the edges.

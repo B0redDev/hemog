@@ -6,8 +6,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from itertools import repeat
 from pathlib import Path
+from typing import NamedTuple
 
-__all__ = ["Brand", "Card", "Item", "RenderError", "render", "wall"]
+__all__ = ["Brand", "Card", "Design", "Item", "RenderError", "load", "render", "wall"]
 
 ROOT = Path(__file__).parent
 ENGINE = ROOT / "bin" / "hemog"
@@ -29,6 +30,9 @@ class Item:
     # what else a template shows inside {{#items}}, such as {{topic}}; `bytes` are images, and `wall` ignores it
     data: Mapping[str, object] = field(default_factory=dict)
 
+    def __post_init__(self):
+        only_bytes(self, "photo")
+
 
 @dataclass(frozen=True)
 class Brand:
@@ -42,11 +46,48 @@ class Brand:
     backdrop: bytes = field(default=b"", repr=False)  # an image behind everything, 1200×630
     font_regular: bytes = field(default=b"", repr=False)  # for a template's regular text; `font` is the bold one
 
+    def __post_init__(self):
+        only_bytes(self, "font", "logo", "backdrop", "font_regular")
+
+
+def only_bytes(thing, *names):
+    """A path here would be joined to the bytes of the other files, or fail far from where it was written."""
+    for name in names:
+        value = getattr(thing, name)
+        if not isinstance(value, (bytes, bytearray, memoryview)):
+            kind = type(thing).__name__
+            raise TypeError(f"{kind}.{name} should be the bytes of a file, not {type(value).__name__}: read it first")
+
 
 @dataclass(frozen=True)
 class Card:
     jpeg: bytes = field(repr=False)
     complete: bool  # False when a photo was missing or broken: worth drawing again later
+    # what it could not show, in words: a name without a value, characters that no font has. It is drawn all the same
+    warnings: tuple[str, ...] = ()
+
+
+class Design(NamedTuple):
+    template: str
+    brand: Brand
+
+
+def load(path: str | Path) -> Design:
+    """
+    A design made in the editor: the template at `path`, and the brand saved beside it, in card.json for card.html.
+    `render(design.template, title, items, brand=design.brand)`.
+    """
+    path = Path(path)
+    beside = path.with_suffix(".json")
+    saved = json.loads(beside.read_text(encoding="utf-8")).get("brand", {}) if beside.exists() else {}
+    names = {"fontRegular": "font_regular"}
+    files = ("font", "fontRegular", "logo", "backdrop")
+    brand = {
+        names.get(name, name): (path.parent / value).read_bytes() if name in files else value
+        for name, value in saved.items()
+        if value
+    }
+    return Design(path.read_text(encoding="utf-8"), Brand(**brand))
 
 
 def frame(
@@ -92,7 +133,8 @@ def run(data: bytes, threads: int, timeout: float) -> Card:
         raise RenderError(str(error)) from error
     if done.returncode not in (0, 3):
         raise RenderError(done.stderr.decode(errors="replace").strip() or f"engine exited with {done.returncode}")
-    return Card(done.stdout, complete=done.returncode == 0)
+    warnings = tuple(done.stderr.decode(errors="replace").splitlines())
+    return Card(done.stdout, complete=done.returncode == 0, warnings=warnings)
 
 
 def wall(

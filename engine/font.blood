@@ -231,6 +231,21 @@ pub fn Faces.advance(f: view Faces, c: u32, size: f64) -> f64 {
     if g == 0 { 0.0 } else { f.fallback.advance(g, size) }
 }
 
+/// Adds to `lost` the characters of `s` that neither font can draw, once each and at most eight.
+pub fn Faces.lacking(f: view Faces, s: str, mut lost: str) {
+    for c in s.chars() {
+        // spaces, joiners and variation selectors draw nothing in any font
+        if c <= 0x20 || c == 0xa0 || c == 0xad || (c >= 0x2000 && c <= 0x200f) || (c >= 0x2028 && c <= 0x202f) || (c >= 0x2060 && c <= 0x206f) || c == 0x3000 || c == 0xfeff || (c >= 0xfe00 && c <= 0xfe0f) { continue }
+        if f.brand is .Some(own) && glyph(own, c) != 0 { continue }
+        if glyph(f.fallback, c) != 0 { continue }
+        let one = ""
+        one.push_scalar(c)
+        if !lost.contains(one) && lost.char_count() < 8 { lost.push(one) }
+    }
+}
+
+pub fn no_font(lost: str) -> str { "no font has $lost: a brand font that has them would draw them" }
+
 pub fn Faces.width(f: view Faces, s: str, size: f64) -> f64 {
     let w: f64 = 0.0
     for c in s.chars() { w += f.advance(c, size) }

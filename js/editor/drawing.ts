@@ -88,7 +88,7 @@ async function finish(drawn: Drawn | { error: string }) {
     const old = state.cards[name];
     update({
       cards: { ...state.cards, [name]: url },
-      ...(large && { ms: drawn.ms, broken: false, error: drawn.complete ? "" : "A photo couldn't be read, so the card is drawn without it." }),
+      ...(large && { ms: drawn.ms, broken: false, error: drawn.complete ? drawn.warnings.filter((warning) => !warning.startsWith("{{")).join(". ") : "A photo couldn't be read, so the card is drawn without it." }),
       // those of an older text would put the outline back where it was
       ...(large && name === state.shown && text === latest() && drawn.places && { places: drawn.places }),
     });

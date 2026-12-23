@@ -4,7 +4,7 @@
 
 declare(strict_types=1);
 
-use Hemog\{Brand, Hemog, Image, Item, RenderError};
+use Hemog\{Brand, Design, Hemog, Image, Item, RenderError};
 
 require __DIR__ . '/../src/hemog.php';
 
@@ -39,6 +39,16 @@ check('invalid UTF-8', Hemog::wall("caf\xe9", [])->complete);
 $template = '<style>img { width: 300px } h1 { font-size: 72px; color: var(--text) }</style><h1>{{title}}, {{by}}</h1><img src="{{face}}">';
 $card = Hemog::render($template, 'Reviews', [new Item($photo)], ['by' => 'Ada', 'face' => new Image($photo)]);
 check('draws a template', $card->complete && array_slice(getimagesizefromstring($card->jpeg), 0, 3) === [1200, 630, IMAGETYPE_JPEG]);
+check('says what it could not show', Hemog::render('<h1>{{title}} {{titel}}</h1>', '日本')->warnings === ['{{titel}} has no value', 'no font has 日本: a brand font that has them would draw them']);
+refused('a path as a template', RenderError::class, 'is it a path', fn () => Hemog::render('card.html'));
+refused('a path as a logo', ValueError::class, 'file_get_contents', fn () => new Brand(logo: 'static/logo.svg'));
+$folder = sys_get_temp_dir() . '/hemog-' . getmypid();
+mkdir($folder);
+file_put_contents("$folder/card.html", '<h1>{{title}}</h1>');
+check('a design without a brand', Hemog::load("$folder/card.html") == new Design('<h1>{{title}}</h1>', new Brand()));
+file_put_contents("$folder/card.json", '{"brand": {"accent": "#00ff00", "logo": "card.logo.svg", "font": ""}}');
+file_put_contents("$folder/card.logo.svg", '<svg/>');
+check('a design with its brand', Hemog::load("$folder/card.html")->brand == new Brand(accent: '#00ff00', logo: '<svg/>'));
 $face = '<img src="{{face}}" style="width: 90px; height: 90px">';
 $items = [new Item($photo, 'One', data: ['topic' => 'Zelda', 'title' => 'no', 'face' => new Image($photo)])];
 $card = Hemog::render("{{#items}}<p>{{topic}} {{title}}</p>$face{{/items}}", items: $items);

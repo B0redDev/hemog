@@ -50,9 +50,20 @@ test("preview serves the page and the file, and says when it is saved", { timeou
   assert.equal(await text("/file"), "<h1>saved</h1>");
 
   const put = (body, origin = url.origin) => fetch(new URL("/file", url), { method: "PUT", body, headers: { origin } });
-  assert.equal((await put("<h1>edited</h1>")).status, 204);
+  assert.equal((await put("<h1>edited</h1>")).status, 200);
   assert.equal(readFileSync(file, "utf8"), "<h1>edited</h1>");
   assert.match((await events.read()).value, /^event: change$/m);
+  // the design beside it, and the files that it names
+  assert.equal((await fetch(new URL("/file.json", url))).status, 404);
+  const send = (path, body) => fetch(new URL(path, url), { method: "PUT", body, headers: { origin: url.origin } });
+  assert.equal(await (await send("/beside/logo?ending=svg", "<svg/>")).text(), "card.logo.svg");
+  assert.equal((await send("/beside/logo?ending=/../../x", "<svg/>")).status, 400);
+  assert.equal((await send("/beside/other?ending=svg", "<svg/>")).status, 404);
+  await send("/file.json", '{"brand": {"logo": "card.logo.svg", "font": "../nowhere.ttf"}}');
+  assert.match((await events.read()).value, /^event: change$/m);
+  assert.equal(await text("/beside/logo"), "<svg/>");
+  for (const missing of ["font", "backdrop", "photo"]) assert.equal((await fetch(new URL(`/beside/${missing}`, url))).status, 404);
+  assert.equal(readFileSync(join(folder, "card.logo.svg"), "utf8"), "<svg/>");
   await events.cancel();
   // another site can't write it, and nobody can fill the disk
   assert.equal((await put("<h1>evil</h1>", "http://evil.example")).status, 403);
@@ -73,7 +84,7 @@ test("a file that isn't there is empty until it is saved", { timeout: 10_000 }, 
   assert.equal(response.headers.get("x-file-name"), "new.html");
   assert.equal(await response.text(), "");
   assert.ok(!existsSync(join(folder, "new.html")));
-  assert.equal((await fetch(url, { method: "PUT", body: "<p>x</p>", headers: { origin: url.origin } })).status, 204);
+  assert.equal((await fetch(url, { method: "PUT", body: "<p>x</p>", headers: { origin: url.origin } })).status, 200);
   assert.equal(readFileSync(join(folder, "new.html"), "utf8"), "<p>x</p>");
 });
 

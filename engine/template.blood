@@ -19,6 +19,7 @@ pub struct Scene {
     pub pictures: Vec<u64>
     pub wall: Option<Plan>
     priv complete: bool
+    priv notes: Vec<str>
 }
 
 /// The part of the frame an `src` points to.
@@ -84,13 +85,15 @@ priv fn basics(card: view Card, json: [u8], input: [u8], parts: view Vec<Part>) 
 pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
     let parts = split(input)?
     let json = input[parts[0].from..parts[0].to]
+    let missing: Vec<str> = []
     let html = try {
         let c = std.json.Cursor.new(json)
         let template = c.str_or("template", "")?
         if template.is_empty() { return .None }
         if parts.len() < FIXED { fail BadInput { reason: "a template's frame needs two more fonts" } }
+        if !template.contains("<") { fail BadInput { reason: "a template is HTML, such as <h1>{{title}}</h1>, and this has no tags: is it a path?" } }
         let card = parse(json, parts.view_of()[FIXED..])?
-        expand(template, c.field("data")?.raw()?, basics(card, json, input, parts))?
+        expand_noting(template, c.field("data")?.raw()?, basics(card, json, input, parts)?, mut missing)?
     } catch {
         std.json.Bad { at, .. } => fail BadInput { reason: "bad card JSON at byte $at" }
         BadInput { reason } => fail BadInput { reason }
@@ -144,9 +147,19 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
         if w > MAX_IMAGE || h > MAX_IMAGE { fail BadInput { reason: "an image can be drawn at most ${MAX_IMAGE.to_i64()}px wide and tall" } }
         pictures.push(i)
     }
+    let lost = ""
+    for i in 0..doc.nodes.len() { fonts.of(styles[i]).lacking(doc.nodes[i].text, mut lost) }
+    if wall is .Some(p) {
+        for i in p.shown {
+            p.faces.lacking(p.card.items[i].title, mut lost)
+            p.faces.lacking(p.card.items[i].badge, mut lost)
+        }
+    }
+    let notes = ["{{$name}} has no value" for name in missing]
+    if !lost.is_empty() { notes.push(no_font(lost)) }
     .Some(Scene {
         parts: move parts, card: move card, doc: move doc, styles: move styles, spots: move spots, fonts: move fonts,
-        pictures: move pictures, wall: move wall, complete,
+        pictures: move pictures, wall: move wall, complete, notes: move notes,
     })
 }
 
@@ -394,6 +407,6 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
     }
     try {
         let canvas = image.Image { w: W.to_u32(), h: H.to_u32(), pixels: move sheet.canvas.pixels }
-        Drawn { jpeg: image.jpeg_encode_420(canvas, s.card.quality)?, complete }
+        Drawn { jpeg: image.jpeg_encode_420(canvas, s.card.quality)?, complete, notes: s.notes.clone() }
     } catch { _ => fail BadInput { reason: "could not encode the card" } }
 }

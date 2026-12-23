@@ -7,7 +7,8 @@ import { isNothing, namesOf } from "./data.ts";
 import { drawOne } from "./drawing.ts";
 import { Layers } from "./layers.tsx";
 import { lineOf, locate } from "./model.ts";
-import { CASES, images, state, update } from "./store.ts";
+import { CASES, images, state, unsaved, update } from "./store.ts";
+import { snippetsOf } from "./snippets.ts";
 import { TryWith, fill } from "./trywith.tsx";
 
 function Header() {
@@ -16,16 +17,17 @@ function Header() {
     setCopied(await navigator.clipboard.writeText(state.model.text).then(() => "Copied", () => "Couldn't copy"));
     setTimeout(setCopied, 1500, "Copy");
   };
-  const { name, trouble, model, stored } = state;
+  const { name, trouble } = state;
   return (
     <header>
       <h1><img src="logo.png" alt="hemog" width="96" height="32" /><span class="hidden"> template editor</span></h1>
-      <p id="file"><span id="name">{name}</span> <span id="saved" class="hint" role="status">{trouble || (live && (model.text === stored ? "saved" : "not saved"))}</span></p>
+      <p id="file"><span id="name">{name}</span> <span id="saved" class="hint" role="status">{trouble || (live && `${unsaved() ? "not saved" : "saved"}${state.foreign ? ", without the brand: the JSON file beside it is something else" : ""}`)}</span></p>
       <div class="row">
         <button type="button" id="start" onClick={openStarts}>Start from…</button>
         <button type="button" id="undo" disabled={!state.undo} onClick={undo}>Undo</button>
         <button type="button" id="redo" disabled={!state.redo} onClick={redo}>Redo</button>
         <button type="button" id="copy" onClick={copy}>{copied}</button>
+        <button type="button" id="use" onClick={() => update({ using: true })}>Use it…</button>
         <button type="button" id="save" class="main" onClick={save}>{live ? "Save" : "Download"}</button>
       </div>
     </header>
@@ -99,6 +101,34 @@ function Starts() {
   );
 }
 
+/** The code that draws this card, for wherever it goes. */
+function Use() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [at, setAt] = useState(0);
+  const [copied, setCopied] = useState("Copy the code");
+  useEffect(() => (state.using ? dialog.current!.showModal() : dialog.current!.close()), [state.using]);
+  const close = () => state.using && update({ using: false });
+  const all = snippetsOf(live ? state.name : "card.html", namesOf(state.model.text, state.content), state.content.title);
+  const { how, code, note } = all[at];
+  const copy = async () => {
+    setCopied(await navigator.clipboard.writeText(code).then(() => "Copied", () => "Couldn't copy"));
+    setTimeout(setCopied, 1500, "Copy the code");
+  };
+  return (
+    <dialog id="uses" ref={dialog} aria-labelledby="uses-title" onClose={close} onClick={(event) => event.target === event.currentTarget && close()}>
+      <div class="top"><h2 id="uses-title">Use it on your site</h2><button type="button" onClick={close}>Close</button></div>
+      <div class="seg" role="group" aria-label="Where">
+        {all.map(({ label }, i) => <button type="button" aria-pressed={i === at} onClick={() => setAt(i)}>{label}</button>)}
+      </div>
+      <p class="hint">{how}</p>
+      <pre id="snippet">{code}</pre>
+      {note && <p class="wrong">{note}</p>}
+      {live && unsaved() && <p class="wrong">There are changes that aren't saved yet: your site would draw the card without them.</p>}
+      <button type="button" class="main" onClick={copy}>{copied}</button>
+    </dialog>
+  );
+}
+
 export const App = () => (
   <>
     <Header />
@@ -122,5 +152,6 @@ export const App = () => (
       <Code />
     </main>
     <Starts />
+    <Use />
   </>
 );

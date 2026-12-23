@@ -47,6 +47,8 @@ export interface Card {
   jpeg: Uint8Array<ArrayBuffer>;
   /** False when a photo was missing or broken: worth drawing again later. */
   complete: boolean;
+  /** What the card could not show, in words: a name without a value, characters that no font has. It is drawn all the same. */
+  warnings: string[];
 }
 
 /** The engine could not draw a card: unusable input, or a crash. */

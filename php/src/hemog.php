@@ -9,6 +9,14 @@ final class RenderError extends \RuntimeException
 {
 }
 
+/** A path in the place of a file's contents would only be drawn as a missing image. */
+function notAPath(string $bytes, string $what): void
+{
+    if ($bytes !== '' && \strlen($bytes) < 4096 && preg_match('#^[\w./\\\\: -]+\.(jpe?g|png|webp|gif|avif|svg|ttf)$#i', $bytes)) {
+        throw new \ValueError("$what should be the contents of a file, not its path: file_get_contents('$bytes')");
+    }
+}
+
 /** One photo of a wall. */
 final class Item
 {
@@ -23,6 +31,7 @@ final class Item
         public readonly string $badge = '',
         public readonly array $data = [],
     ) {
+        notAPath($photo, 'the photo of an item');
     }
 }
 
@@ -52,13 +61,30 @@ final class Brand
         public readonly string $backdrop = '',
         public readonly string $fontRegular = '',
     ) {
+        foreach (['font' => $font, 'logo' => $logo, 'backdrop' => $backdrop, 'fontRegular' => $fontRegular] as $name => $bytes) {
+            notAPath($bytes, "the $name of a brand");
+        }
     }
 }
 
 final class Card
 {
-    /** @param bool $complete false when a photo was missing or broken: worth drawing again later */
-    public function __construct(public readonly string $jpeg, public readonly bool $complete)
+    /**
+     * @param bool     $complete false when a photo was missing or broken: worth drawing again later
+     * @param string[] $warnings what it could not show, in words: a name without a value, characters that no font has
+     */
+    public function __construct(
+        public readonly string $jpeg,
+        public readonly bool $complete,
+        public readonly array $warnings = [],
+    ) {
+    }
+}
+
+/** A design made in the editor. */
+final class Design
+{
+    public function __construct(public readonly string $template, public readonly Brand $brand)
     {
     }
 }
@@ -69,6 +95,26 @@ final class Hemog
     public const ENGINE = __DIR__ . '/../bin/hemog';
     private const FONT = __DIR__ . '/../../python/hemog/fonts/Geist-Bold.ttf';
     private const FONT_REGULAR = __DIR__ . '/../../python/hemog/fonts/Geist-Regular.ttf';
+
+    /**
+     * A design made in the editor: the template at $path, and the brand saved beside it, in card.json for card.html.
+     */
+    public static function load(string $path): Design
+    {
+        $template = file_get_contents($path);
+        if ($template === false) {
+            throw new \ValueError("no template at $path");
+        }
+        $beside = preg_replace('/\.[^.\/]*$/', '', $path) . '.json';
+        $brand = is_file($beside) ? json_decode((string) file_get_contents($beside), true, 512, JSON_THROW_ON_ERROR)['brand'] ?? [] : [];
+        foreach (['font', 'fontRegular', 'logo', 'backdrop'] as $name) {
+            if (!empty($brand[$name])) {
+                $brand[$name] = (string) file_get_contents(\dirname($path) . '/' . $brand[$name]);
+            }
+        }
+
+        return new Design($template, new Brand(...array_filter($brand)));
+    }
 
     /**
      * A tilted wall of photos, the most important first, with the logo and the title bottom left.
@@ -187,7 +233,9 @@ final class Hemog
             throw new RenderError($reason ?: 'the engine crashed');
         }
 
-        return new Card(self::read($output), $status['exitcode'] === 0);
+        $warnings = array_values(array_filter(explode("\n", self::read($errors))));
+
+        return new Card(self::read($output), $status['exitcode'] === 0, $warnings);
     }
 
     /** @param resource $stream */
