@@ -2,7 +2,7 @@
 
 **Social cards filled with your photos, instead of a title on a gradient.** Short for *hem-OG-lobin*: it carries Open Graph images to every organ of your site.
 
-![A card titled “The best trips of the year” beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
+![A black card titled “The best trips of the year” in large condensed letters, beside a tilted wall of travel photos, each with its title and score](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/wall.jpg)
 
 Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, font and colors. Or [design your own card](#templates) in HTML and CSS.
 
@@ -14,7 +14,7 @@ Give it a title and some photos, and it draws a 1200×630 JPEG with your logo, f
 
 | Wide photos, for videos | No titles, for one post |
 |---|---|
-| ![A navy card titled “New videos every Friday” beside a wall of 16:9 photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/landscape.jpg) | ![A green card titled “How to pack for two weeks in one small bag” beside a wall of photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/post.jpg) |
+| ![A red card titled “New videos every Friday” beside a wall of 16:9 photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/landscape.jpg) | ![A black card titled “How to pack for two weeks in one small bag” in red letters, beside a wall of photos](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/post.jpg) |
 
 > **Experimental.** Blood is pre-alpha and its image decoders are young. Each card is drawn in its own process or WebAssembly instance, so a photo that crashes the engine costs you one card, not your server.
 
@@ -36,7 +36,9 @@ Python (3.10+) and PHP (8.1+) run the native engine, which needs [Linux x86-64](
 
 | `cover.html` | `article.html` |
 |---|---|
-| ![The title in large letters over a photo of a balloon above palm trees](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/cover.jpg) | ![The title, author and date on the left, a photo on the right](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/article.jpg) |
+| ![The title in large letters over a photo of a balloon above palm trees, with the logo and the site's name](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/cover.jpg) | ![The title, author and date on a light background, with a photo on the right](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/article.jpg) |
+
+The cards at the top of this page are `wall.html` with a larger title, the [Anton](https://fonts.google.com/specimen/Anton) font and three colors.
 
 A template is HTML and CSS, with names in double braces where your content goes:
 
