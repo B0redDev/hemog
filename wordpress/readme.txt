@@ -4,7 +4,7 @@ Tags: open graph, og image, social media, featured image, seo
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.0
+Stable tag: 0.4.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -17,7 +17,7 @@ When someone shares your home page, a category or a post without a photo, the li
 * **Nothing to do by hand.** Cards are drawn in the background while someone is in the admin, a few seconds after publishing.
 * **No external service, no account.** Your own browser draws them, so it works on every host, and nothing leaves your site.
 * **Fits in with your SEO plugin.** Images chosen in Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework or Slim SEO always win. hemog only fills the gaps.
-* **Your look.** It uses your Site Logo, and the colors you choose in Settings → hemog.
+* **Your look.** It uses your Site Logo, and the colors you choose in Settings → hemog, or a design of your own.
 
 Cards are ordinary JPEG files in `wp-content/uploads/hemog`.
 
@@ -31,6 +31,10 @@ The drawing engine, `assets/engine/dist/hemog.wasm`, is written in Blood. Its so
 
 Published posts and pages without a featured image. A post with a featured image uses that. The home page, archives and search results share one card, with the site's name and the latest titles.
 
+= Can I make my own design? =
+
+Yes: write a template, in HTML and CSS, in Settings → hemog. "Start from an example" gives you one to change, and the card on that page is redrawn as you type. Templates understand a small set of elements and properties, listed at https://github.com/B0redDev/hemog#templates. Besides the title, your latest photos and your logo, they can show `{{site}}` and, on a post's card, `{{author}}`, `{{date}}`, `{{category}}` and `{{excerpt}}`. Empty the field to go back to the wall.
+
 = I have hundreds of old posts. =
 
 They are drawn from the latest, 20 at a time, while an administrator or an editor has an admin page open.
@@ -40,6 +44,9 @@ They are drawn from the latest, 20 at a time, while an administrator or an edito
 Open the admin with an administrator or editor account and wait a few seconds. If you use a page cache, empty it once after installing the plugin.
 
 == Changelog ==
+
+= 0.4.0 =
+* Your own design: a template in HTML and CSS in Settings → hemog, with a live preview.
 
 = 0.3.0 =
 * First version.

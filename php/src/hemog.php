@@ -24,13 +24,22 @@ final class Item
     }
 }
 
+/** The contents of an image file, as a value in a template's data. */
+final class Image
+{
+    public function __construct(public readonly string $bytes)
+    {
+    }
+}
+
 /** What makes a site's cards its own. Colors are #rrggbb; the rest are the contents of files. */
 final class Brand
 {
     /**
-     * @param string $font     a static TrueType font, ideally bold
-     * @param string $logo     SVG, PNG, WebP or JPEG, drawn up to 520×64
-     * @param string $backdrop an image behind everything, 1200×630
+     * @param string $font        a static TrueType font, ideally bold
+     * @param string $logo        SVG, PNG, WebP or JPEG, drawn up to 520×64
+     * @param string $backdrop    an image behind everything, 1200×630
+     * @param string $fontRegular the font for a template's regular text; when only $font is given it is used for both
      */
     public function __construct(
         public readonly string $background = '#0b0b0b',
@@ -39,6 +48,7 @@ final class Brand
         public readonly string $font = '',
         public readonly string $logo = '',
         public readonly string $backdrop = '',
+        public readonly string $fontRegular = '',
     ) {
     }
 }
@@ -56,6 +66,7 @@ final class Hemog
     /** Where `vendor/bin/hemog-install` puts the engine. */
     public const ENGINE = __DIR__ . '/../bin/hemog';
     private const FONT = __DIR__ . '/../../python/hemog/fonts/Geist-Bold.ttf';
+    private const FONT_REGULAR = __DIR__ . '/../../python/hemog/fonts/Geist-Regular.ttf';
 
     /**
      * A tilted wall of photos, the most important first, with the logo and the title bottom left.
@@ -76,6 +87,65 @@ final class Hemog
         if (!\in_array($shape, ['portrait', 'landscape'], true)) {
             throw new \ValueError("unknown shape: $shape");
         }
+
+        return self::draw($title, $items, ['shape' => $shape], [], [], $brand, $quality, $threads, $timeout, $engine);
+    }
+
+    /**
+     * A card of your own design.
+     *
+     * @param string               $template the HTML itself, not a path
+     * @param iterable<Item>       $items
+     * @param array<string, mixed> $data     more names for the template; images as Image, at the top level
+     */
+    public static function render(
+        string $template,
+        string $title = '',
+        iterable $items = [],
+        array $data = [],
+        Brand $brand = new Brand(),
+        int $quality = 85,
+        int $threads = 4,
+        float $timeout = 10,
+        string $engine = self::ENGINE,
+    ): Card {
+        if ($template === '') {
+            throw new \ValueError('the template must be the HTML text, not empty');
+        }
+        $images = [];
+        foreach ($data as $name => $value) {
+            if ($value instanceof Image) {
+                $data[$name] = 'image:' . \count($images);
+                $images[] = $value->bytes;
+            }
+        }
+        $regular = [$brand->fontRegular, (string) file_get_contents(self::FONT_REGULAR)];
+        // an empty array would be encoded as a list
+        $drawn = ['template' => $template, 'data' => (object) $data];
+
+        return self::draw($title, $items, $drawn, $regular, $images, $brand, $quality, $threads, $timeout, $engine);
+    }
+
+    /**
+     * Runs the engine on one card.
+     *
+     * @param iterable<Item>       $items
+     * @param array<string, mixed> $drawn   what to draw: the wall's shape, or a template and its data
+     * @param string[]             $regular the parts between the backdrop and the photos
+     * @param string[]             $images  the parts after the photos
+     */
+    private static function draw(
+        string $title,
+        iterable $items,
+        array $drawn,
+        array $regular,
+        array $images,
+        Brand $brand,
+        int $quality,
+        int $threads,
+        float $timeout,
+        string $engine,
+    ): Card {
         if (!is_executable($engine)) {
             throw new RenderError("no engine at $engine: run vendor/bin/hemog-install");
         }
@@ -84,7 +154,7 @@ final class Hemog
         if (!$input || !$output || !$errors) {
             throw new RenderError('no temporary files');
         }
-        self::writeFrame($input, $title, $items, $shape, $brand, $quality);
+        self::writeFrame($input, $title, $items, $drawn, $regular, $images, $brand, $quality);
         rewind($input);
         // a process per card: a photo that crashes the decoder takes down one card, not the server
         $process = proc_open([$engine], [$input, $output, $errors], $pipes, null, ['BLOOD_THREADS' => (string) $threads]);
@@ -122,19 +192,20 @@ final class Hemog
     /**
      * The engine's input: length-prefixed parts, described in engine/card.blood.
      *
-     * @param resource       $stream
-     * @param iterable<Item> $items
+     * @param resource             $stream
+     * @param iterable<Item>       $items
+     * @param array<string, mixed> $drawn
+     * @param string[]             $regular
+     * @param string[]             $images
      */
-    private static function writeFrame($stream, string $title, iterable $items, string $shape, Brand $brand, int $quality): void
+    private static function writeFrame($stream, string $title, iterable $items, array $drawn, array $regular, array $images, Brand $brand, int $quality): void
     {
         $labels = $photos = [];
         foreach ($items as $item) {
             $labels[] = ['title' => $item->title, 'badge' => $item->badge];
             $photos[] = $item->photo;
         }
-        $card = json_encode([
-            'title' => $title,
-            'shape' => $shape,
+        $card = json_encode(['title' => $title] + $drawn + [
             'quality' => $quality,
             'background' => $brand->background,
             'text' => $brand->text,
@@ -142,7 +213,7 @@ final class Hemog
             'items' => $labels,
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
         $font = (string) file_get_contents(self::FONT);
-        foreach ([$card, $brand->font, $font, $brand->logo, $brand->backdrop, ...$photos] as $part) {
+        foreach ([$card, $brand->font, $font, $brand->logo, $brand->backdrop, ...$regular, ...$photos, ...$images] as $part) {
             fwrite($stream, pack('V', \strlen($part)));
             fwrite($stream, $part);
         }

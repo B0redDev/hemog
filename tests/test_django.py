@@ -1,18 +1,74 @@
+import io
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
+from django.core import signing
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.template import Context, Template
 from django.test import Client, RequestFactory, override_settings
+from PIL import Image
 
+from hemog.django import cards
 from hemog.django.cards import card_url
+from tests.test_wall import close
+
+# a photo, then a red box when there is an author and a green one when there is a site
+TEMPLATE = """<style>
+  body { background: #102030 }
+  img, div { position: absolute; top: 0px; width: 200px; height: 200px }
+  img { left: 0px }
+  .author { left: 300px; background: #ff0000 }
+  .site { left: 600px; background: #00ff00 }
+</style>
+<img src="{{cover}}">{{#author}}<div class="author"></div>{{/author}}{{#site}}<div class="site"></div>{{/site}}"""
 
 
 @pytest.fixture(autouse=True)
 def media(tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
         yield
+
+
+def forget():
+    for cached in (cards.brand, cards.template, cards.look):
+        cached.cache_clear()
+
+
+@pytest.fixture
+def template_settings(tmp_path):
+    path = tmp_path / "card.html"
+    path.write_text(TEMPLATE)
+    with override_settings(HEMOG={"template": path, "site": "Example"}):
+        forget()
+        yield
+    forget()
+
+
+def token(url):
+    return url.removeprefix("/og/").removesuffix(".jpg")
+
+
+def test_draws_the_template_of_the_settings_with_the_extra_data(photo, template_settings):
+    name = default_storage.save("covers/a.jpg", ContentFile(photo()))
+    context = Context({"items": [{"photo": name}]})
+    url = Template('{% load hemog %}{% og_image "Reviews" items author="Ada" %}').render(context)
+    response = Client().get(url)
+    assert response.status_code == 200
+    image = Image.open(io.BytesIO(response.content)).convert("RGB")
+    assert close(image.getpixel((100, 100)), (0x33, 0x66, 0xCC))
+    assert close(image.getpixel((400, 100)), (255, 0, 0))
+    assert close(image.getpixel((700, 100)), (0, 255, 0))
+
+
+def test_tokens_carry_extra_data_only_when_there_is_some():
+    signer = signing.Signer(salt=cards.SALT)
+    assert len(signer.unsign_object(token(card_url("A", data={"draft": None})))) == 4
+    url = card_url("A", data={"day": date(2026, 1, 2), "n": 3, "new": False, "draft": None})
+    assert cards.load(token(url))[3] == {"day": "2026-01-02", "n": 3, "new": False}
+    published = signer.sign_object(["0" * 8, "portrait", "A", []], compress=True)  # as the URLs already out there
+    assert Client().get(f"/og/{published}.jpg").status_code == 200
 
 
 def test_the_tag_gives_an_absolute_url_that_draws_the_card(photo):

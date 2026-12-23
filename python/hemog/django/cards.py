@@ -12,24 +12,47 @@ from hemog import Brand
 
 SALT = "hemog.card"
 MAX_ITEMS = 12  # the boxes of the largest wall
-FILES = ("font", "logo", "backdrop")
+FILES = ("font", "font_regular", "logo", "backdrop")
 VERSION = 1  # bump it when the drawing changes
 
 
 @cache
 def brand():
-    """The HEMOG setting as a Brand: colors as they are, `font`, `logo` and `backdrop` read from their paths."""
+    """The HEMOG setting's brand: colors as they are, `font`, `font_regular`, `logo` and `backdrop` read from paths."""
     options = getattr(settings, "HEMOG", {})
-    return Brand(**{key: Path(value).read_bytes() if key in FILES else value for key, value in options.items()})
+    return Brand(
+        **{
+            key: Path(value).read_bytes() if key in FILES else value
+            for key, value in options.items()
+            if key not in ("template", "site")
+        }
+    )
+
+
+@cache
+def template():
+    """The text of the file at HEMOG["template"], or "" to draw walls."""
+    path = getattr(settings, "HEMOG", {}).get("template")
+    return Path(path).read_text(encoding="utf-8") if path else ""
+
+
+def site():
+    return getattr(settings, "HEMOG", {}).get("site", "")
 
 
 @cache
 def look():
-    """A digest of the brand, so that changing it changes every URL, past the caches of the old images."""
+    """A digest of the brand and template: changing them changes every URL, past the caches of the old images."""
     look = brand()
     digest = hashlib.sha256(f"{VERSION} {look.background} {look.text} {look.accent}".encode())
     for data in (look.font, look.logo, look.backdrop):
         digest.update(hashlib.sha256(data).digest())
+    # only what is set, so that the URLs of sites without it stay as they are
+    if html := template():
+        for text in (html, site()):
+            digest.update(hashlib.sha256(text.encode()).digest())
+    if look.font_regular:
+        digest.update(hashlib.sha256(look.font_regular).digest())
     return digest.hexdigest()[:8]
 
 
@@ -42,10 +65,11 @@ def row(item):
     return [str(getattr(photo, "name", photo) or ""), str(value(item, "title")), str(value(item, "badge"))]
 
 
-def card_url(title, items=(), shape="portrait"):
+def card_url(title, items=(), shape="portrait", data=None):
     """
     The path of a card. Items are dicts or objects with `photo` (an image field or a storage name), `title` and `badge`;
-    those without a photo are skipped.
+    those without a photo are skipped. `data` has more values for the template: None is left out, and what isn't a
+    string, a number or a boolean goes through str().
     """
     rows = []
     for item in items:
@@ -53,11 +77,19 @@ def card_url(title, items=(), shape="portrait"):
             break
         if (fields := row(item))[0]:
             rows.append(fields)
-    token = signing.Signer(salt=SALT).sign_object([look(), shape, str(title), rows], compress=True)
+    card = [look(), shape, str(title), rows]
+    extra = {
+        key: each if isinstance(each, (str, int, float)) else str(each)
+        for key, each in (data or {}).items()
+        if each is not None
+    }
+    if extra:  # without it the token is as it has always been
+        card.append(extra)
+    token = signing.Signer(salt=SALT).sign_object(card, compress=True)
     return reverse("hemog:card", args=[token])
 
 
 def load(token):
-    """(shape, title, rows) of a token. Raises BadSignature when it isn't ours."""
-    _, shape, title, rows = signing.Signer(salt=SALT).unsign_object(token)
-    return shape, title, rows
+    """(shape, title, rows, data) of a token. Raises BadSignature when it isn't ours."""
+    _, shape, title, rows, *data = signing.Signer(salt=SALT).unsign_object(token)
+    return shape, title, rows, data[0] if data else {}

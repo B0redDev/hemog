@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { RenderError, render, wall } from "hemog";
+import { frame } from "../core.js";
+
+const native = fileURLToPath(new URL("../../python/hemog/bin/hemog", import.meta.url));
+
+const template = `<style>
+  body { display: flex; align-items: center; gap: 24px; padding: 40px; background: #123456 }
+  h1 { font-size: 64px; color: white }
+  img { width: 200px; height: 200px }
+</style>
+<img src="{{avatar}}"><h1>{{title}}</h1>`;
+const isJpeg = (data) => data[0] === 0xff && data[1] === 0xd8 && data.at(-2) === 0xff && data.at(-1) === 0xd9;
+
+test("a template draws a card, and an image in its data reaches it", async () => {
+  const avatar = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
+  const plain = await render(template, { title: "Hello" });
+  const withImage = await render(template, { title: "Hello", data: { avatar } });
+  assert.ok(plain.complete && withImage.complete && isJpeg(plain.jpeg) && isJpeg(withImage.jpeg));
+  assert.notDeepEqual(withImage.jpeg, plain.jpeg);
+  // an ArrayBuffer is an image too
+  assert.deepEqual((await render(template, { title: "Hello", data: { avatar: avatar.buffer.slice(avatar.byteOffset, avatar.byteOffset + avatar.length) } })).jpeg, withImage.jpeg);
+});
+
+test("a template draws the same bytes as the native engine", { skip: !existsSync(native) }, async () => {
+  const avatar = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
+  const options = { title: "Perché l'eredità conta, in a title that wraps", data: { avatar } };
+  const { stdout, status } = spawnSync(native, { input: frame(options.title, [], { ...options, template }) });
+  assert.equal(status, 0);
+  assert.ok(stdout.equals((await render(template, options)).jpeg));
+});
+
+test("a photo that can't be read leaves the card incomplete, one that isn't there doesn't", async () => {
+  const image = '<img src="{{cover}}" style="width: 100px; height: 100px">';
+  assert.ok((await render(image)).complete);
+  assert.ok(!(await render(image, { items: [{ photo: new Uint8Array(9) }] })).complete);
+});
+
+test("brand.fontRegular changes a template's regular text, and nothing of the wall", async () => {
+  const fontRegular = readFileSync(new URL("../../python/hemog/fonts/Geist-Bold.ttf", import.meta.url));
+  const text = "<style>p { font-size: 64px; color: white }</style><p>Regular text</p>";
+  assert.notDeepEqual((await render(text, { brand: { fontRegular } })).jpeg, (await render(text)).jpeg);
+  assert.deepEqual(frame("A title", [], { brand: { fontRegular } }), frame("A title", []));
+});
+
+test("the shipped templates draw with everything and with nothing", async () => {
+  const folder = new URL("../templates/", import.meta.url);
+  const names = readdirSync(folder).filter((name) => name.endsWith(".html"));
+  assert.deepEqual(names.sort(), ["article.html", "cover.html", "wall.html"]);
+  const photo = (await wall("A", [], { brand: { background: "#cc3333" } })).jpeg;
+  const logo = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="200" height="64" fill="#fff"/></svg>');
+  const full = {
+    items: Array.from({ length: 12 }, () => ({ photo, title: "Night train to Lisbon", badge: 9.1 })),
+    brand: { logo },
+    data: { site: "Example site", author: "Ada Lovelace", avatar: photo, date: "2026-03-14", category: "Travel" },
+  };
+  for (const name of names) {
+    const shipped = readFileSync(new URL(name, folder), "utf8");
+    for (const title of ["Hello", "A very long title ".repeat(20)]) {
+      for (const options of [{ title, ...full }, { title }]) {
+        const { jpeg, complete } = await render(shipped, options);
+        assert.ok(complete && isJpeg(jpeg), name);
+      }
+    }
+  }
+});
+
+test("a template that can't be drawn says what to fix", async () => {
+  await assert.rejects(render("<style>h1 { box-shadow: 0 0 4px black }</style><h1>x</h1>"), (error) => {
+    assert.ok(error instanceof RenderError);
+    assert.match(error.message, /box-shadow/);
+    return true;
+  });
+  for (const bad of ["", undefined, 42, new Uint8Array(1)]) await assert.rejects(render(bad), TypeError);
+});

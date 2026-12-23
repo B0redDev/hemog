@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { wall } from "hemog";
+import { render, wall } from "hemog";
 import { createPlugin, hemog } from "hemog/emdash";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url)));
@@ -108,4 +108,34 @@ test("a card with an unreadable photo is drawn, but not kept", async () => {
   assert.ok((await card({})).jpeg.length);
   await card({});
   assert.deepEqual(read, ["gone", "gone"]);
+});
+
+test("a template draws the cards, with the site's name, the entry's date and author and the photos' titles", async () => {
+  const template =
+    "<style>h1, p { color: white; font-size: 48px }</style><h1>{{title}} {{site}} {{date}} {{entry}}</h1><p>{{author}}</p>{{#items}}<p>{{title}}</p>{{/items}}";
+  const entries = [entry("1", { title: "Mine", author: "Ada", cover: image("red") }), entry("2", { title: "Other", cover: image("blue") })];
+  const { card } = site(entries, { template });
+  const items = [{ photo: photos.red, title: "Mine" }, { photo: photos.blue, title: "Other" }];
+  const data = { site: "My Blog", entry: true, date: "2026-01-01", author: "Ada" };
+  const { jpeg } = await card({ collection: "posts", id: "1" });
+  assert.deepEqual(jpeg, (await render(template, { title: "Mine", items, data })).jpeg);
+  assert.notDeepEqual(jpeg, (await render(template, { title: "Mine", items, data: { ...data, date: "2026-01-02" } })).jpeg);
+  const home = [{ photo: photos.blue, title: "Other" }, { photo: photos.red, title: "Mine" }];
+  assert.deepEqual(
+    (await card({})).jpeg,
+    (await render(template, { title: "My Blog", items: home, data: { site: "My Blog", entry: false } })).jpeg,
+  );
+});
+
+test("with a template, entries with the same title don't share a card", async () => {
+  const template = "<style>p { color: white; font-size: 48px }</style><p>{{date}}</p>";
+  const { card } = site([entry("1", { title: "Same" }), entry("2", { title: "Same" })], { template });
+  const [first, second] = await Promise.all(["1", "2"].map((id) => card({ collection: "posts", id })));
+  assert.notDeepEqual(first.jpeg, second.jpeg);
+});
+
+test("the template's file is read when the plugin is configured", () => {
+  const { options } = hemog({ template: new URL("../package.json", import.meta.url) });
+  assert.equal(JSON.parse(options.template).version, version);
+  assert.equal(hemog().options.template, undefined);
 });

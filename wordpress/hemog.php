@@ -3,7 +3,7 @@
  * Plugin Name:       hemog
  * Plugin URI:        https://github.com/B0redDev/hemog
  * Description:       Gives every page without a social image a card filled with your latest photos. Drawn in your browser: no external service.
- * Version:           0.3.0
+ * Version:           0.4.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Matteo Serafini
@@ -19,7 +19,7 @@ namespace Hemog;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION    = '0.3.0';
+const VERSION    = '0.4.0';
 const FILE       = '_hemog_card'; // the file of a post's card; empty when it could not be drawn
 const KEY        = '_hemog_key'; // what that card shows; a post without it is waiting for a new one
 const OPTION     = 'hemog_card'; // [ key, file ] of the site's own card
@@ -28,7 +28,9 @@ const SETTINGS   = 'hemog_settings';
 const DEFAULTS   = array(
 	'background' => '#0b0b0b',
 	'accent'     => '#d90429',
+	'template'   => '', // HTML and CSS of one's own design; without it cards are the wall
 );
+const MAX_TEMPLATE = 60000; // bytes: the engine takes 64 KB once it is filled
 const PHOTOS     = 12; // the boxes of the largest wall
 const MAX_BYTES  = 4194304;
 const CAPABILITY = 'edit_others_posts';
@@ -60,7 +62,30 @@ function latest() {
 
 /** What every card has in common. */
 function look() {
-	return md5( wp_json_encode( array( VERSION, settings(), (int) get_theme_mod( 'custom_logo' ) ) ) );
+	// without the empty template, which leaves cards as they are
+	return md5( wp_json_encode( array( VERSION, array_filter( settings(), 'strlen' ), (int) get_theme_mod( 'custom_logo' ) ) ) );
+}
+
+/** What a template can name, besides the title, the photos and the logo. */
+function data( $target ) {
+	$data = array( 'site' => plain( get_bloginfo( 'name' ) ) );
+	if ( 'site' === $target ) {
+		return $data;
+	}
+	$post       = get_post( $target );
+	$categories = get_the_category( $post->ID );
+	// the card is public: its date is in the site's language, not in that of whoever is in the admin
+	$switched = switch_to_locale( get_locale() );
+	$date     = get_the_date( '', $post );
+	if ( $switched ) {
+		restore_previous_locale();
+	}
+	return $data + array(
+		'author'   => plain( get_the_author_meta( 'display_name', $post->post_author ) ),
+		'date'     => plain( $date ),
+		'category' => $categories ? plain( $categories[0]->name ) : '',
+		'excerpt'  => $post->post_password ? '' : mb_substr( plain( get_the_excerpt( $post ) ), 0, 200 ),
+	);
 }
 
 /** A card is drawn again when its key changes. New posts change the site's card, not those of the other posts. */
@@ -75,6 +100,9 @@ function key( $target ) {
 		$what  = array( get_bloginfo( 'name' ), $shown );
 	} else {
 		$what = get_the_title( $target );
+		if ( '' !== settings()['template'] ) {
+			$what = array( $what, data( $target ) );
+		}
 	}
 	return substr( md5( wp_json_encode( array( look(), $what ) ) ), 0, 12 );
 }
@@ -142,24 +170,34 @@ function photo( $id ) {
 	) : null;
 }
 
-function describe( $target ) {
-	$items = array();
+/** What to draw. The preview asks for what a template needs even before one is saved. */
+function describe( $target, $preview = false ) {
+	$brand    = settings();
+	$template = $brand['template'];
+	unset( $brand['template'] );
+	$templated = $preview || '' !== $template;
+	$items     = array();
 	foreach ( latest() as $post ) {
 		$items[] = array(
 			'photo' => photo( get_post_thumbnail_id( $post ) ),
-			// on a post's card the photos set the scene: their titles would compete with its own
-			'title' => 'site' === $target ? plain( get_the_title( $post ) ) : '',
+			// on the wall of a post's card the photos set the scene: their titles would compete with its own
+			'title' => 'site' === $target || $templated ? plain( get_the_title( $post ) ) : '',
 		);
 	}
 	$logo = get_theme_mod( 'custom_logo' );
-	return array(
+	$card = array(
 		'target' => $target,
 		'key'    => key( $target ),
 		'title'  => plain( 'site' === $target ? get_bloginfo( 'name' ) : get_the_title( $target ) ),
 		'items'  => $items,
 		'logo'   => $logo ? photo( $logo ) : null,
-		'brand'  => settings(),
+		'brand'  => $brand,
 	);
+	if ( $templated ) {
+		$card['template'] = $template;
+		$card['data']     = data( $target );
+	}
+	return $card;
 }
 
 function store( $target, $key, $jpeg ) {
@@ -200,6 +238,28 @@ add_action(
 				'callback'            => function () {
 					$target = next_target();
 					return array( 'card' => null === $target ? null : describe( $target ) );
+				},
+			)
+		);
+		register_rest_route(
+			'hemog/v1',
+			'/preview/(?P<target>site|post)',
+			array(
+				'permission_callback' => function () {
+					return current_user_can( 'manage_options' );
+				},
+				'callback'            => function ( $request ) {
+					if ( 'site' === $request['target'] ) {
+						return describe( 'site', true );
+					}
+					$posts = get_posts(
+						array(
+							'numberposts'  => 1,
+							'has_password' => false,
+						)
+					);
+					return $posts ? describe( $posts[0]->ID, true )
+						: new \WP_Error( 'hemog_target', __( 'There is no published post yet.', 'hemog' ), array( 'status' => 404 ) );
 				},
 			)
 		);
@@ -315,6 +375,25 @@ add_action(
 	PHP_INT_MAX
 );
 
+/** The settings as they are stored. The Settings API has already removed the slashes of the request. */
+function sanitize_settings( $input ) {
+	$input = is_array( $input ) ? $input : array();
+	$clean = array();
+	foreach ( DEFAULTS as $name => $default ) {
+		$value          = $input[ $name ] ?? '';
+		$clean[ $name ] = is_string( $value ) && preg_match( '/^#[0-9a-f]{6}$/i', $value ) ? $value : $default;
+	}
+	// no kses, which would break it: it is never printed as HTML, only escaped in its field and given to the engine
+	$template = $input['template'] ?? '';
+	$template = is_string( $template ) ? str_replace( "\r\n", "\n", $template ) : null;
+	if ( null === $template || strlen( $template ) > MAX_TEMPLATE || ! preg_match( '//u', $template ) ) {
+		add_settings_error( SETTINGS, 'hemog_template', __( 'The template was not saved: it must be UTF-8 text of at most 60,000 bytes.', 'hemog' ) );
+		$template = settings()['template'];
+	}
+	$clean['template'] = $template;
+	return $clean;
+}
+
 add_action(
 	'admin_init',
 	function () {
@@ -324,14 +403,7 @@ add_action(
 			array(
 				'type'              => 'object',
 				'default'           => DEFAULTS,
-				'sanitize_callback' => function ( $input ) {
-					$clean = array();
-					foreach ( DEFAULTS as $name => $default ) {
-						$value          = is_array( $input ) ? ( $input[ $name ] ?? '' ) : '';
-						$clean[ $name ] = is_string( $value ) && preg_match( '/^#[0-9a-f]{6}$/i', $value ) ? $value : $default;
-					}
-					return $clean;
-				},
+				'sanitize_callback' => __NAMESPACE__ . '\sanitize_settings',
 			)
 		);
 	}
@@ -345,28 +417,46 @@ add_action(
 );
 
 function settings_page() {
-	$card   = stored( 'site' );
-	$labels = array(
+	$card     = stored( 'site' );
+	$settings = settings();
+	$labels   = array(
 		'background' => __( 'Background', 'hemog' ),
 		'accent'     => __( 'Accent', 'hemog' ),
 	);
 	?>
-	<div class="wrap">
+	<div class="wrap" id="hemog-page">
 		<h1>hemog</h1>
 		<p><?php esc_html_e( 'Pages without a social image get a card with their title and your latest featured images. Cards are drawn in the background while someone is in the admin. The logo comes from the Site Logo of your theme.', 'hemog' ); ?></p>
-		<?php if ( $card[1] ) : ?>
-			<p><img src="<?php echo esc_url( folder()[1] . '/' . $card[1] ); ?>" width="600" height="315" alt="<?php esc_attr_e( 'The card of your home page', 'hemog' ); ?>" /></p>
-		<?php endif; ?>
+		<p><img id="hemog-card" <?php echo $card[1] ? 'src="' . esc_url( folder()[1] . '/' . $card[1] ) . '"' : 'hidden'; ?> width="600" height="315" style="max-width: 100%; height: auto" alt="<?php esc_attr_e( 'Preview of the card', 'hemog' ); ?>" /></p>
+		<p id="hemog-preview-error" role="status"></p>
+		<p>
+			<label for="hemog-preview-target"><?php esc_html_e( 'Preview', 'hemog' ); ?></label>
+			<select id="hemog-preview-target">
+				<option value="site"><?php esc_html_e( 'Home page', 'hemog' ); ?></option>
+				<option value="post"><?php esc_html_e( 'Latest post', 'hemog' ); ?></option>
+			</select>
+		</p>
 		<p id="hemog-status" role="status"></p>
 		<form method="post" action="options.php">
 			<?php settings_fields( 'hemog' ); ?>
 			<table class="form-table" role="presentation">
-				<?php foreach ( settings() as $name => $value ) : ?>
+				<?php foreach ( $labels as $name => $label ) : ?>
 					<tr>
-						<th scope="row"><label for="hemog-<?php echo esc_attr( $name ); ?>"><?php echo esc_html( $labels[ $name ] ); ?></label></th>
-						<td><input type="color" id="hemog-<?php echo esc_attr( $name ); ?>" name="<?php echo esc_attr( SETTINGS . "[$name]" ); ?>" value="<?php echo esc_attr( $value ); ?>" /></td>
+						<th scope="row"><label for="hemog-<?php echo esc_attr( $name ); ?>"><?php echo esc_html( $label ); ?></label></th>
+						<td><input type="color" id="hemog-<?php echo esc_attr( $name ); ?>" name="<?php echo esc_attr( SETTINGS . "[$name]" ); ?>" value="<?php echo esc_attr( $settings[ $name ] ); ?>" /></td>
 					</tr>
 				<?php endforeach; ?>
+				<tr>
+					<th scope="row"><label for="hemog-template"><?php esc_html_e( 'Template', 'hemog' ); ?></label></th>
+					<td>
+						<textarea id="hemog-template" name="<?php echo esc_attr( SETTINGS . '[template]' ); ?>" rows="16" class="large-text code" spellcheck="false" aria-describedby="hemog-template-hint"><?php echo esc_textarea( $settings['template'] ); ?></textarea>
+						<p class="description" id="hemog-template-hint">
+							<?php esc_html_e( 'Your own design for the cards, in HTML and CSS. Leave it empty for the wall of photos.', 'hemog' ); ?>
+							<a href="https://github.com/B0redDev/hemog#templates"><?php esc_html_e( 'What a template can do', 'hemog' ); ?></a>
+						</p>
+						<p><button type="button" class="button" id="hemog-example"><?php esc_html_e( 'Start from an example', 'hemog' ); ?></button></p>
+					</td>
+				</tr>
 			</table>
 			<?php submit_button(); ?>
 		</form>

@@ -37,3 +37,26 @@ $file = folder()[0] . '/' . stored( $id )[1];
 wp_update_post( array( 'ID' => $id, 'post_status' => 'draft' ) );
 $check( 'a draft loses it', ! eligible( get_post( $id ) ) && ! file_exists( $file ) );
 wp_delete_post( $id, true );
+
+require_once ABSPATH . 'wp-admin/includes/template.php'; // add_settings_error()
+delete_option( SETTINGS );
+$id    = wp_insert_post( array( 'post_title' => 'Designed', 'post_content' => 'Some <em>words</em> &amp; more', 'post_status' => 'publish' ) );
+$plain = key( $id );
+next_target();
+store( $id, $plain, 'jpeg' );
+$template = '<h1>{{title}}</h1>';
+update_option( SETTINGS, array( 'template' => $template ) );
+next_target();
+$check( 'a template makes cards due', '' === stored( $id )[0] && key( $id ) !== $plain );
+$card = describe( $id );
+$check(
+	'it is described with its data',
+	$template === $card['template'] && ! isset( $card['brand']['template'] )
+		&& array( 'site', 'author', 'date', 'category', 'excerpt' ) === array_keys( $card['data'] )
+		&& 'Some words & more' === $card['data']['excerpt']
+);
+$clean = sanitize_settings( array( 'template' => str_repeat( 'a', MAX_TEMPLATE + 1 ) ) );
+$check( 'a template too long is refused', $template === $clean['template'] && get_settings_errors( SETTINGS ) );
+delete_option( SETTINGS );
+$check( 'removing it restores the previous key', key( $id ) === $plain );
+wp_delete_post( $id, true );

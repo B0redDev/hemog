@@ -4,7 +4,7 @@
 
 declare(strict_types=1);
 
-use Hemog\{Brand, Hemog, Item, RenderError};
+use Hemog\{Brand, Hemog, Image, Item, RenderError};
 
 require __DIR__ . '/../src/hemog.php';
 
@@ -36,6 +36,12 @@ foreach (['', 'not an image', substr($photo, 0, 5000)] as $bad) {
 }
 check('large input', Hemog::wall('Many', array_fill(0, 12, new Item($photo . str_repeat("\0", 5_000_000))))->complete);
 check('invalid UTF-8', Hemog::wall("caf\xe9", [])->complete);
+$template = '<style>img { width: 300px } h1 { font-size: 72px; color: var(--text) }</style><h1>{{title}}, {{by}}</h1><img src="{{face}}">';
+$card = Hemog::render($template, 'Reviews', [new Item($photo)], ['by' => 'Ada', 'face' => new Image($photo)]);
+check('draws a template', $card->complete && array_slice(getimagesizefromstring($card->jpeg), 0, 3) === [1200, 630, IMAGETYPE_JPEG]);
+check('HTML in a value is harmless', Hemog::render('<h1>{{title}}</h1>', '</h1><span class="x">&')->complete);
+refused('a bad template', RenderError::class, 'span', fn () => Hemog::render('<span>x</span>'));
+refused('an empty template', ValueError::class, 'template', fn () => Hemog::render(''));
 refused('a bad color', RenderError::class, 'color', fn () => Hemog::wall('x', [], brand: new Brand(accent: 'red')));
 refused('a bad shape', ValueError::class, 'shape', fn () => Hemog::wall('x', [], shape: 'round'));
 refused('a timeout', RenderError::class, 'timed out', fn () => Hemog::wall('x', [], timeout: 0));

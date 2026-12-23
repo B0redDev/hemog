@@ -7,6 +7,10 @@ type Photo = ImageMetadata | URL | string | Uint8Array | ArrayBuffer;
 export interface CardDescription extends Options {
   title: string;
   items: Iterable<Item<Photo>>;
+  /** The HTML and CSS of the card, as text: `import template from "../card.html?raw"`. Without it, the wall is drawn. */
+  template?: string;
+  /** What the template shows as `{{name}}`. Imported images, URLs and bytes are read and become images. */
+  data?: Record<string, unknown>;
 }
 
 /** An endpoint that draws the card `describe` returns. */

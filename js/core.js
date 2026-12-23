@@ -1,4 +1,5 @@
 import font from "./dist/font.js";
+import fontRegular from "./dist/font-regular.js";
 
 const OUTPUT = 4 << 20; // no 1200×630 JPEG comes close
 const EMPTY = new Uint8Array();
@@ -12,15 +13,25 @@ export const decode = (base64) => Uint8Array.from(atob(base64), (char) => char.c
 
 const bytes = (data) => (data ? (data instanceof Uint8Array ? data : new Uint8Array(data)) : EMPTY);
 
-let fallback;
+let fallback, fallbackRegular;
+
+const isBytes = (value) => value instanceof Uint8Array || value instanceof ArrayBuffer;
 
 /** The engine's input: length-prefixed parts, described in engine/card.blood. */
-export function frame(title, items, { shape = "portrait", brand = {}, quality = 85 } = {}) {
-  const { font: own, logo, backdrop, ...colors } = brand;
+export function frame(title, items, { shape = "portrait", brand = {}, quality = 85, template, data = {} } = {}) {
+  const { font: own, fontRegular: ownRegular, logo, backdrop, ...colors } = brand;
   const labels = items.map(({ title = "", badge = "" }) => ({ title: String(title), badge: String(badge) }));
-  const card = encoder.encode(JSON.stringify({ title: String(title), shape, quality, ...colors, items: labels }));
+  // the bytes in a template's data travel as parts after the photos, which the data points to
+  const extra = [];
+  const drawn =
+    template === undefined
+      ? { shape }
+      : { template, data: Object.fromEntries(Object.entries(data).map(([key, value]) => [key, isBytes(value) ? `image:${extra.push(value) - 1}` : value])) };
+  const card = encoder.encode(JSON.stringify({ title: String(title), ...drawn, quality, ...colors, items: labels }));
   fallback ??= decode(font);
-  const parts = [card, bytes(own), fallback, bytes(logo), bytes(backdrop), ...items.map(({ photo }) => bytes(photo))];
+  // only a template has regular text: a wall's frame stays as it was
+  const regular = template === undefined ? [] : [bytes(ownRegular), (fallbackRegular ??= decode(fontRegular))];
+  const parts = [card, bytes(own), fallback, bytes(logo), bytes(backdrop), ...regular, ...items.map(({ photo }) => bytes(photo)), ...extra.map(bytes)];
   const input = new Uint8Array(parts.reduce((size, part) => size + 4 + part.length, 0));
   const view = new DataView(input.buffer);
   let at = 0;
@@ -32,14 +43,10 @@ export function frame(title, items, { shape = "portrait", brand = {}, quality = 
   return input;
 }
 
-/** `wall` on a compiled engine, which `load` resolves to on first use. */
+/** `wall` and `render` on a compiled engine, which `load` resolves to on first use. */
 export function engine(load) {
   let module;
-  return async function wall(title, items, options) {
-    if (options?.shape && !["portrait", "landscape"].includes(options.shape)) {
-      throw new TypeError(`unknown shape: ${options.shape}`);
-    }
-    const input = frame(title, [...items], options);
+  async function draw(input) {
     module ??= load();
     // an instance per card: a photo that crashes the engine can't harm the next card, and its memory is freed
     const { exports } = await WebAssembly.instantiate(await module);
@@ -59,5 +66,17 @@ export function engine(load) {
     const data = new Uint8Array(exports.memory.buffer).slice(output, output + (result - status) / 4);
     if (status === 2) throw new RenderError(new TextDecoder().decode(data));
     return { jpeg: data, complete: status === 0 };
+  }
+  return {
+    async wall(title, items, options) {
+      if (options?.shape && !["portrait", "landscape"].includes(options.shape)) {
+        throw new TypeError(`unknown shape: ${options.shape}`);
+      }
+      return draw(frame(title, [...items], options));
+    },
+    async render(template, { title = "", items = [], data, brand, quality } = {}) {
+      if (typeof template !== "string" || !template) throw new TypeError("the template must be the HTML text, not empty");
+      return draw(frame(title, [...items], { template, data, brand, quality }));
+    },
   };
 }

@@ -3,4 +3,4 @@ import module from "./dist/hemog.wasm";
 import { engine } from "./core.js";
 
 export { RenderError } from "./core.js";
-export const wall = engine(() => module);
+export const { wall, render } = engine(() => module);

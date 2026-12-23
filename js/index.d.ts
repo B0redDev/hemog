@@ -15,6 +15,8 @@ export interface Brand {
   accent?: string;
   /** A static TrueType font, ideally bold. */
   font?: Bytes;
+  /** The font of a template's regular text. When only `font` is given, it does for both weights. `wall` ignores it. */
+  fontRegular?: Bytes;
   /** SVG, PNG, WebP or JPEG, drawn up to 520×64. */
   logo?: Bytes;
   /** An image behind everything, 1200×630. */
@@ -24,6 +26,16 @@ export interface Brand {
 export interface Options {
   /** `landscape` draws 16:9 boxes, for videos. */
   shape?: "portrait" | "landscape";
+  brand?: Brand;
+  /** JPEG quality, 1 to 100. */
+  quality?: number;
+}
+
+export interface RenderOptions {
+  title?: string;
+  items?: Iterable<Item>;
+  /** What the template shows as `{{name}}`. Bytes at the top level are images: `<img src="{{name}}">`. */
+  data?: Record<string, unknown>;
   brand?: Brand;
   /** JPEG quality, 1 to 100. */
   quality?: number;
@@ -40,3 +52,6 @@ export class RenderError extends Error {}
 
 /** A tilted wall of photos, the most important first, with the logo and `title` bottom left. */
 export function wall(title: string, items: Iterable<Item>, options?: Options): Promise<Card>;
+
+/** A card drawn from an HTML and CSS `template`: its text, not a path. */
+export function render(template: string, options?: RenderOptions): Promise<Card>;

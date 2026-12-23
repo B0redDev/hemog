@@ -2,9 +2,10 @@
 # Puts the engine in the plugin and packs dist/hemog-wordpress.zip. Run `npm run build` in js/ first.
 set -e
 cd "$(dirname "$0")"
-rm -rf assets/engine && mkdir -p assets/engine/dist ../dist
+rm -rf assets/engine && mkdir -p assets/engine/dist assets/engine/templates ../dist
 cp ../js/core.js assets/engine/
-cp ../js/dist/font.js ../js/dist/hemog.wasm ../js/dist/Geist-OFL.txt assets/engine/dist/
+cp ../js/dist/font.js ../js/dist/font-regular.js ../js/dist/hemog.wasm ../js/dist/Geist-OFL.txt assets/engine/dist/
+cp ../js/templates/*.html assets/engine/templates/
 out=$(mktemp -d)
 mkdir "$out/hemog"
 cp -r hemog.php uninstall.php readme.txt assets "$out/hemog/"

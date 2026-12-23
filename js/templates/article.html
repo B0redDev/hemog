@@ -1,0 +1,26 @@
+<!-- An article or blog post: the text on the left, the first photo on the right.
+     Names: title, cover, category or else site, author, avatar, date. All but the title can be left out. -->
+<style>
+  body { display: flex; background: var(--background) }
+  .text { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 64px }
+  .beside { width: 60% }
+  .photo { width: 40%; height: 100% }
+  .kicker { margin: 0 0 24px; font-size: 28px; text-transform: uppercase; color: var(--accent) }
+  h1 { font-size: 64px; line-height: 1.1; line-clamp: 4; --min-font-size: 34px }
+  .by { display: flex; align-items: center; gap: 20px; font-size: 28px }
+  /* margins here, not a gap above: without a byline the row takes no room */
+  .by img, .by p { margin: 40px 0 0 }
+  .by img { width: 64px; height: 64px; border-radius: 50% }
+  .author { font-weight: 700 }
+</style>
+<div class="text {{#cover}}beside{{/cover}}">
+  {{#category}}<p class="kicker">{{category}}</p>{{/category}}
+  {{^category}}{{#site}}<p class="kicker">{{site}}</p>{{/site}}{{/category}}
+  <h1>{{title}}</h1>
+  <div class="by">
+    {{#avatar}}<img src="{{avatar}}">{{/avatar}}
+    {{#author}}<p class="author">{{author}}</p>{{/author}}
+    {{#date}}<p>{{date}}</p>{{/date}}
+  </div>
+</div>
+{{#cover}}<img class="photo" src="{{cover}}">{{/cover}}

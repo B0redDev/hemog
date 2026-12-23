@@ -5,7 +5,7 @@ const wasm = async () => {
 	const response = await fetch( new URL( './engine/dist/hemog.wasm', import.meta.url ) );
 	return WebAssembly.compile( await response.arrayBuffer() );
 };
-const wall = engine( wasm );
+const { wall, render } = engine( wasm );
 const DRAWABLE = [ 'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml' ];
 
 /** What a file is, from its first bytes: servers and proxies don't always say. */
@@ -19,8 +19,22 @@ function typeOf( bytes ) {
 	return '';
 }
 
-async function load( photo, nonce ) {
+const loaded = new Map(); // the preview draws the same photos at every keystroke
+function load( photo, nonce ) {
 	if ( ! photo ) return null;
+	if ( ! loaded.has( photo.url ) ) {
+		loaded.set(
+			photo.url,
+			read( photo, nonce ).then( ( bytes ) => {
+				if ( ! bytes ) loaded.delete( photo.url ); // tried again at the next card
+				return bytes;
+			} )
+		);
+	}
+	return loaded.get( photo.url );
+}
+
+async function read( photo, nonce ) {
 	const sources = [ [ photo.url ], [ photo.proxy, { headers: { 'X-WP-Nonce': nonce } } ] ];
 	for ( const [ url, options ] of sources ) {
 		try {
@@ -46,10 +60,14 @@ self.onmessage = async ( { data: { card, nonce } } ) => {
 			[ card.logo, ...card.items.map( ( { photo } ) => photo ) ].map( ( photo ) => load( photo, nonce ) )
 		);
 		const items = card.items.map( ( { title }, i ) => ( { title, photo: photos[ i ] } ) );
-		const { jpeg } = await wall( card.title, items, { brand: { ...card.brand, logo } } );
+		const brand = { ...card.brand, logo };
+		const { jpeg } = card.template
+			? await render( card.template, { title: card.title, items, data: card.data, brand } )
+			: await wall( card.title, items, { brand } );
 		self.postMessage( new Blob( [ jpeg ], { type: 'image/jpeg' } ) );
 	} catch ( error ) {
 		console.warn( 'hemog:', card.title, error );
-		self.postMessage( new Blob( [] ) );
+		// whoever wrote a template must learn what is wrong with it
+		self.postMessage( card.template ? { error: error.message || String( error ) } : new Blob( [] ) );
 	}
 };

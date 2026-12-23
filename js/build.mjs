@@ -20,5 +20,6 @@ const inline = (file, name) =>
   writeFileSync(path(`dist/${name}.js`), `export default "${readFileSync(path(file)).toString("base64")}";\n`);
 inline("dist/hemog.wasm", "engine");
 inline("../python/hemog/fonts/Geist-Bold.ttf", "font");
+inline("../python/hemog/fonts/Geist-Regular.ttf", "font-regular");
 copyFileSync(path("../LICENSE"), path("LICENSE"));
 copyFileSync(path("../python/hemog/fonts/OFL.txt"), path("dist/Geist-OFL.txt"));

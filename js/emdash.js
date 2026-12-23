@@ -4,9 +4,9 @@ import { definePlugin } from "emdash";
 import { pluginResponse } from "emdash/plugin";
 
 const ID = "hemog";
-const VERSION = "0.2.0"; // the package's, which a test checks
+const VERSION = "0.4.0"; // the package's, which a test checks
 const ROUTE = `/_emdash/api/plugins/${ID}/card`;
-const FILES = ["font", "logo", "backdrop"];
+const FILES = ["font", "fontRegular", "logo", "backdrop"];
 
 const PHOTOS = 12; // the boxes of the largest wall
 const PHOTO_BYTES = 8 << 20;
@@ -16,7 +16,7 @@ const KEEP = 20; // cards
  * The plugin for `emdash({ plugins: [hemog()] })`. This runs in Node, while Astro reads its configuration, and options
  * travel to the site as JSON: so the brand's files are read here and sent along.
  */
-export function hemog({ collections = ["posts"], shape, brand = {} } = {}) {
+export function hemog({ collections = ["posts"], shape, brand = {}, template } = {}) {
   const inlined = Object.entries(brand).map(([key, value]) => [
     key,
     FILES.includes(key) && value ? readFileSync(value).toString("base64") : value,
@@ -26,7 +26,7 @@ export function hemog({ collections = ["posts"], shape, brand = {} } = {}) {
     version: VERSION,
     format: "native",
     entrypoint: "hemog/emdash",
-    options: { collections, shape, brand: Object.fromEntries(inlined) },
+    options: { collections, shape, brand: Object.fromEntries(inlined), template: template && readFileSync(template, "utf8") },
   };
 }
 
@@ -52,12 +52,12 @@ async function latest(ctx, collections, locale) {
     .sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
 }
 
-export function createPlugin({ collections = ["posts"], shape, brand = {} } = {}) {
+export function createPlugin({ collections = ["posts"], shape, brand = {}, template } = {}) {
   let look; // the brand with its files decoded
   const cards = new Map(); // recent cards by what they show, so that a crowd asking for one draws it once
 
-  async function draw(ctx, title, entries, labelled) {
-    const { wall } = await import("hemog");
+  async function draw(ctx, title, entries, entry) {
+    const { render, wall } = await import("hemog");
     look ??= Object.fromEntries(
       Object.entries(brand).map(([key, value]) => [key, FILES.includes(key) && value ? Buffer.from(value, "base64") : value]),
     );
@@ -67,10 +67,15 @@ export function createPlugin({ collections = ["posts"], shape, brand = {} } = {}
           ({ bytes }) => bytes,
           () => null,
         ),
-        title: labelled ? titleOf(item) : "",
+        // on an entry's wall the photos set the scene: their titles would compete with its own
+        title: entry && !template ? "" : titleOf(item),
       })),
     );
-    return wall(title, items, { shape, brand: look });
+    if (!template) return wall(title, items, { shape, brand: look });
+    const date = entry?.publishedAt && String(entry.publishedAt).slice(0, 10);
+    const author = entry?.data.author;
+    const data = { site: ctx.site.name, entry: !!entry, ...(date && { date }), ...(typeof author === "string" && { author }) };
+    return render(template, { title, items, brand: look, data });
   }
 
   /** The card of an entry, or of the site. */
@@ -79,11 +84,12 @@ export function createPlugin({ collections = ["posts"], shape, brand = {} } = {}
     if (!others.length) others = await latest(ctx, collections, locale);
     const entries = [...(entry && photoOf(entry) ? [entry] : []), ...others].slice(0, PHOTOS);
     const title = (entry && titleOf(entry)) || ctx.site.name;
-    const key = JSON.stringify([title, !entry, entries.map(({ id, updatedAt }) => [id, updatedAt])]);
+    // a template shows more of an entry than its title, such as its date: its card is its own
+    const own = template && entry && [entry.id, entry.updatedAt];
+    const key = JSON.stringify([title, !entry, own, entries.map(({ id, updatedAt }) => [id, updatedAt])]);
     let drawing = cards.get(key);
     if (!drawing) {
-      // on an entry's card the photos set the scene: their titles would compete with its own
-      drawing = draw(ctx, title, entries, !entry);
+      drawing = draw(ctx, title, entries, entry);
       cards.set(key, drawing);
       if (cards.size > KEEP) cards.delete(cards.keys().next().value);
       // a photo that couldn't be read may be back soon

@@ -1,4 +1,4 @@
-import { wall } from "hemog";
+import { render, wall } from "hemog";
 
 async function read(photo, base) {
   if (!photo || photo instanceof Uint8Array || photo instanceof ArrayBuffer) return photo;
@@ -19,12 +19,25 @@ async function read(photo, base) {
   }
 }
 
+const isImage = (value) =>
+  value instanceof Uint8Array || value instanceof ArrayBuffer || value instanceof URL || (value?.src && value.format);
+
+/** A template's data, with its images read: one that can't be is "", the empty image. */
+async function readData(data, base) {
+  const entries = await Promise.all(
+    Object.entries(data ?? {}).map(async ([key, value]) => [key, isImage(value) ? ((await read(value, base)) ?? "") : value]),
+  );
+  return Object.fromEntries(entries);
+}
+
 /** An endpoint that draws the card `describe` returns. */
 export function card(describe) {
   return async function GET(context) {
-    const { title, items, ...options } = await describe(context);
+    const { title, items, template, data, ...options } = await describe(context);
     const photos = await Promise.all([...items].map(async (item) => ({ ...item, photo: await read(item.photo, context.url) })));
-    const { jpeg, complete } = await wall(title, photos, options);
+    const { jpeg, complete } = template
+      ? await render(template, { ...options, title, items: photos, data: await readData(data, context.url) })
+      : await wall(title, photos, options);
     // an incomplete card may be missing a photo that will be back soon
     const age = complete ? 86400 : 600;
     return new Response(jpeg, { headers: { "Content-Type": "image/jpeg", "Cache-Control": `public, max-age=${age}` } });

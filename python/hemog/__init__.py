@@ -2,15 +2,16 @@
 
 import json
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-__all__ = ["Brand", "Card", "Item", "RenderError", "wall"]
+__all__ = ["Brand", "Card", "Item", "RenderError", "render", "wall"]
 
 ROOT = Path(__file__).parent
 ENGINE = ROOT / "bin" / "hemog"
 FALLBACK_FONT = (ROOT / "fonts" / "Geist-Bold.ttf").read_bytes()
+REGULAR_FONT = (ROOT / "fonts" / "Geist-Regular.ttf").read_bytes()  # for templates: a wall is all bold
 
 
 class RenderError(Exception):
@@ -36,6 +37,7 @@ class Brand:
     font: bytes = field(default=b"", repr=False)  # a static TrueType font, ideally bold
     logo: bytes = field(default=b"", repr=False)  # SVG, PNG, WebP or JPEG, drawn up to 520×64
     backdrop: bytes = field(default=b"", repr=False)  # an image behind everything, 1200×630
+    font_regular: bytes = field(default=b"", repr=False)  # for a template's regular text; `font` is the bold one
 
 
 @dataclass(frozen=True)
@@ -44,21 +46,49 @@ class Card:
     complete: bool  # False when a photo was missing or broken: worth drawing again later
 
 
-def frame(title: str, items: Iterable[Item], shape: str, brand: Brand, quality: int) -> bytes:
-    """The engine's input: length-prefixed parts, described in engine/card.blood."""
+def frame(
+    title: str,
+    items: Iterable[Item],
+    drawn: dict,
+    brand: Brand,
+    quality: int,
+    fonts: tuple[bytes, ...] = (),
+    images: Iterable[bytes] = (),
+) -> bytes:
+    """
+    The engine's input: length-prefixed parts, described in engine/card.blood. `drawn` says what to draw; a template
+    also takes the regular `fonts`, and the `images` of its data after the photos.
+    """
     items = list(items)
     card = {
         "title": title,
-        "shape": shape,
+        **drawn,
         "quality": quality,
         "background": brand.background,
         "text": brand.text,
         "accent": brand.accent,
         "items": [{"title": item.title, "badge": item.badge} for item in items],
     }
-    parts = [json.dumps(card).encode(), brand.font, FALLBACK_FONT, brand.logo, brand.backdrop]
-    parts += [item.photo for item in items]
+    parts = [json.dumps(card).encode(), brand.font, FALLBACK_FONT, brand.logo, brand.backdrop, *fonts]
+    parts += [*(item.photo for item in items), *images]
     return b"".join(chunk for part in parts for chunk in (len(part).to_bytes(4, "little"), part))
+
+
+def run(data: bytes, threads: int, timeout: float) -> Card:
+    # a process per card: a photo that crashes the decoder takes down one card, not the web server
+    try:
+        done = subprocess.run(
+            [ENGINE],
+            input=data,
+            capture_output=True,
+            timeout=timeout,
+            env={"BLOOD_THREADS": str(threads)},
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RenderError(str(error)) from error
+    if done.returncode not in (0, 3):
+        raise RenderError(done.stderr.decode(errors="replace").strip() or f"engine exited with {done.returncode}")
+    return Card(done.stdout, complete=done.returncode == 0)
 
 
 def wall(
@@ -77,17 +107,31 @@ def wall(
     """
     if shape not in ("portrait", "landscape"):
         raise ValueError(f"unknown shape: {shape!r}")
-    # a process per card: a photo that crashes the decoder takes down one card, not the web server
-    try:
-        done = subprocess.run(
-            [ENGINE],
-            input=frame(title, items, shape, brand, quality),
-            capture_output=True,
-            timeout=timeout,
-            env={"BLOOD_THREADS": str(threads)},
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise RenderError(str(error)) from error
-    if done.returncode not in (0, 3):
-        raise RenderError(done.stderr.decode(errors="replace").strip() or f"engine exited with {done.returncode}")
-    return Card(done.stdout, complete=done.returncode == 0)
+    return run(frame(title, items, {"shape": shape}, brand, quality), threads, timeout)
+
+
+def render(
+    template: str,
+    title: str = "",
+    items: Iterable[Item] = (),
+    *,
+    data: Mapping[str, object] | None = None,
+    brand: Brand = Brand(),
+    quality: int = 85,
+    threads: int = 4,
+    timeout: float = 10,
+) -> Card:
+    """
+    A card drawn from `template`, an HTML and CSS text that shows `title`, `items` and the keys of `data`. A `bytes`
+    value of `data` is an image, for `<img src="{{name}}">`. What a template can't use raises RenderError, naming it.
+    """
+    if not template:
+        raise ValueError("the template must be the HTML text, not empty")
+    values, images = {}, []
+    for name, value in (data or {}).items():
+        if isinstance(value, bytes):
+            images.append(value)
+            value = f"image:{len(images) - 1}"
+        values[name] = value
+    drawn = {"template": template, "data": values}
+    return run(frame(title, items, drawn, brand, quality, (brand.font_regular, REGULAR_FONT), images), threads, timeout)
