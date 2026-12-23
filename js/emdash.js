@@ -4,7 +4,7 @@ import { definePlugin } from "emdash";
 import { pluginResponse } from "emdash/plugin";
 
 const ID = "hemog";
-const VERSION = "0.5.0"; // the package's, which a test checks
+const VERSION = "0.5.1"; // the package's, which a test checks
 const ROUTE = `/_emdash/api/plugins/${ID}/card`;
 const FILES = ["font", "fontRegular", "logo", "backdrop"];
 
