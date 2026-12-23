@@ -54,7 +54,7 @@ $items = [new Item($photo, 'One', data: ['topic' => 'Zelda', 'title' => 'no', 'f
 $card = Hemog::render("{{#items}}<p>{{topic}} {{title}}</p>$face{{/items}}", items: $items);
 check('an item shows what else it has', $card->jpeg === Hemog::render("<p>Zelda One</p>$face", items: [new Item($photo)], data: ['face' => new Image($photo)])->jpeg);
 check('HTML in a value is harmless', Hemog::render('<h1>{{title}}</h1>', '</h1><span class="x">&')->complete);
-refused('a bad template', RenderError::class, 'span', fn () => Hemog::render('<span>x</span>'));
+refused('a bad template', RenderError::class, '<em>', fn () => Hemog::render('<em>x</em>'));
 refused('an empty template', ValueError::class, 'template', fn () => Hemog::render(''));
 refused('a bad color', RenderError::class, 'color', fn () => Hemog::wall('x', [], brand: new Brand(accent: 'red')));
 refused('a bad shape', ValueError::class, 'shape', fn () => Hemog::wall('x', [], shape: 'round'));

@@ -1,10 +1,17 @@
 #!/usr/bin/env php
 <?php
 
-/** Downloads the engine this version was tested with. Linux x86-64 with AVX2 and glibc 2.34 or later. */
+/**
+ * Downloads the engine this version was tested with: for Linux with glibc 2.34 or later, on x86-64 with AVX2 or on ARM,
+ * and for macOS 14 or later on Apple Silicon.
+ */
 
-const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.7.0/hemog-linux-x86_64';
-const SHA256 = '1731e5c0fe5905cb8d088868d254a9f0a7c6a548713ebc2872ee4a5f32bdbb04';
+const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.8.0/';
+const ENGINES = [
+    'Linux x86_64' => ['hemog-linux-x86_64', '0f3a1310fbeb4452c79a78d31459c3fa0280bf84e52ca383fda6137dceebdbe3'],
+    'Linux aarch64' => ['hemog-linux-aarch64', '2508994601e4daac63bc9e7ac73df21def2db69b6cf35ad621d8025102af2e0f'],
+    'Darwin arm64' => ['hemog-macos-arm64', '95735b4d60215983e643a4fb422e705cbaeafd78463d473cbca848abfbdeb3ba'],
+];
 const TARGET = __DIR__ . '/bin/hemog';
 
 function stop(string $reason): never
@@ -13,15 +20,14 @@ function stop(string $reason): never
     exit(1);
 }
 
-if (PHP_OS_FAMILY !== 'Linux' || !in_array(php_uname('m'), ['x86_64', 'amd64'], true)) {
-    stop('the engine only runs on Linux x86-64');
-}
-if (is_file(TARGET) && hash_file('sha256', TARGET) === SHA256) {
+$machine = strtr(php_uname('m'), ['amd64' => 'x86_64', ...(PHP_OS_FAMILY === 'Darwin' ? ['aarch64' => 'arm64'] : ['arm64' => 'aarch64'])]);
+[$file, $hash] = ENGINES[PHP_OS_FAMILY . " $machine"] ?? stop('there is no engine for ' . PHP_OS_FAMILY . " on $machine: only for Linux on x86-64 or ARM, and for macOS on Apple Silicon");
+if (is_file(TARGET) && hash_file('sha256', TARGET) === $hash) {
     echo "hemog: already installed\n";
     exit(0);
 }
-$engine = file_get_contents($argv[1] ?? URL);
-if ($engine === false || hash('sha256', $engine) !== SHA256) {
+$engine = file_get_contents($argv[1] ?? URL . $file);
+if ($engine === false || hash('sha256', $engine) !== $hash) {
     stop('the download failed, or is not the expected file');
 }
 @mkdir(dirname(TARGET));
