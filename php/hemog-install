@@ -1,0 +1,31 @@
+#!/usr/bin/env php
+<?php
+
+/** Downloads the engine this version was tested with. Linux x86-64 with AVX2 and glibc 2.34 or later. */
+
+const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.3.0/hemog-linux-x86_64';
+const SHA256 = '494aa75ad7dddce643b6e9188c79d594b3a72edf2b74d73ced0be65e530dc394';
+const TARGET = __DIR__ . '/bin/hemog';
+
+function stop(string $reason): never
+{
+    fwrite(STDERR, "hemog: $reason\n");
+    exit(1);
+}
+
+if (PHP_OS_FAMILY !== 'Linux' || !in_array(php_uname('m'), ['x86_64', 'amd64'], true)) {
+    stop('the engine only runs on Linux x86-64');
+}
+if (is_file(TARGET) && hash_file('sha256', TARGET) === SHA256) {
+    echo "hemog: already installed\n";
+    exit(0);
+}
+$engine = file_get_contents($argv[1] ?? URL);
+if ($engine === false || hash('sha256', $engine) !== SHA256) {
+    stop('the download failed, or is not the expected file');
+}
+@mkdir(dirname(TARGET));
+if (file_put_contents(TARGET, $engine) !== strlen($engine) || !chmod(TARGET, 0755)) {
+    stop('could not write ' . TARGET);
+}
+echo "hemog: installed\n";
