@@ -29,7 +29,7 @@ store( $id, key( $id ), 'jpeg' );
 $check( 'the new one takes its place, under a new version', $exists( $id ) && path_of( $old ) === path_of( stored( $id )[1] ) && $old !== stored( $id )[1] );
 
 update_option( LOOK, 'old' );
-next_target();
+next_card();
 $check( 'a new look makes every card due', '' === stored( $id )[0] && $exists( $id ) );
 store( $id, key( $id ), '' );
 $check( 'a card that cannot be drawn does not wait forever', '' !== stored( $id )[0] && ! $exists( $id ) );
@@ -42,11 +42,11 @@ wp_delete_post( $id, true );
 
 // a card without a photo is tried again, later and later
 $id = wp_insert_post( array( 'post_title' => 'Again', 'post_status' => 'publish' ) );
-next_target();
+next_card();
 store( $id, key( $id ), 'jpeg', false );
-$check( 'an incomplete card stays, and is not due yet', '' !== stored( $id )[0] && next_target() !== $id && 1 === get_option( RETRY )[ $id ][1] );
+$check( 'an incomplete card stays, and is not due yet', '' !== stored( $id )[0] && next_card()[0] !== $id && 1 === get_option( RETRY )[ $id ][1] );
 update_option( RETRY, array( $id => array( time() - 1, 1 ) ), false );
-next_target();
+next_card();
 $check( 'then it is', '' === stored( $id )[0] && $exists( $id ) );
 store( $id, key( $id ), 'jpeg', false );
 $check( 'the wait grows', 2 === get_option( RETRY )[ $id ][1] && get_option( RETRY )[ $id ][0] > time() + 30 * MINUTE_IN_SECONDS );
@@ -73,7 +73,7 @@ $post = function ( $target ) {
 	$request->set_body( '' );
 	return rest_do_request( $request )->get_status();
 };
-$check( 'an author is given their own post', next_target() === $own );
+$check( 'an author is given their own post, and only that waits', array( $own, 1 ) === next_card() );
 $check( 'and can store that card alone', array( 200, 403, 403 ) === array( $post( $own ), $post( $other ), $post( 'site' ) ) );
 $check( 'a photo that is on no card is not theirs to read', 404 === rest_do_request( new \WP_REST_Request( 'GET', '/hemog/v1/photos/999999' ) )->get_status() );
 wp_set_current_user( 0 );
@@ -87,11 +87,11 @@ require_once ABSPATH . 'wp-admin/includes/template.php'; // add_settings_error()
 delete_option( SETTINGS );
 $id    = wp_insert_post( array( 'post_title' => 'Designed', 'post_content' => 'Some <em>words</em> &amp; more', 'post_status' => 'publish' ) );
 $plain = key( $id );
-next_target();
+next_card();
 store( $id, $plain, 'jpeg' );
 $template = '<h1>{{title}}</h1>';
 update_option( SETTINGS, array( 'template' => $template ) );
-next_target();
+next_card();
 $check( 'a template makes cards due', '' === stored( $id )[0] && key( $id ) !== $plain );
 $card = describe( $id );
 $check(
@@ -105,3 +105,39 @@ $check( 'a template too long is refused', $template === $clean['template'] && ge
 delete_option( SETTINGS );
 $check( 'removing it restores the previous key', key( $id ) === $plain );
 wp_delete_post( $id, true );
+
+lacks( 7, true );
+lacks( 8, true );
+lacks( 7, false );
+$check( 'letters that a font lacks are remembered until they are drawn', array( 8 ) === get_option( UNREAD ) );
+delete_option( UNREAD );
+
+// posts with a featured image, only when asked for
+$photo = wp_insert_attachment( array( 'post_title' => 'photo', 'post_mime_type' => 'image/jpeg', 'post_status' => 'inherit' ), wp_upload_dir()['basedir'] . '/2026/01/photo-scaled.jpg' );
+update_post_meta( $photo, '_wp_attachment_metadata', array( 'file' => '2026/01/photo-scaled.jpg', 'width' => 2560, 'height' => 1440, 'original_image' => 'photo.jpg', 'sizes' => array( 'large' => array( 'file' => 'photo-1024x576.jpg', 'width' => 1024, 'height' => 576, 'mime-type' => 'image/jpeg' ) ) ) );
+$id = wp_insert_post( array( 'post_title' => 'With a photo', 'post_status' => 'publish' ) );
+set_post_thumbnail( $id, $photo );
+$check( 'a post with a photo has no card', ! eligible( get_post( $id ) ) && next_card()[0] !== $id );
+$look = look();
+update_option( SETTINGS, sanitize_settings( array( 'over' => '1' ) ) );
+$check( 'unless it is asked for, and no other card changes', eligible( get_post( $id ) ) && $look === look() );
+$other = wp_insert_post( array( 'post_title' => 'Newer, with the same photo', 'post_status' => 'publish' ) );
+set_post_thumbnail( $other, $photo );
+$titles = wp_list_pluck( describe( $id, true )['items'], 'title' );
+$check( 'its own photo comes first, once', array( 'With a photo', 'Newer, with the same photo' ) === array_slice( $titles, 0, 2 ) && 1 === count( array_keys( $titles, 'With a photo', true ) ) );
+query_posts( array( 'p' => $id ) );
+the_post();
+$tags = function ( $url ) {
+	return '<meta property="og:title" content="x" /><meta property="og:image" content="' . $url . '" /><meta property="og:image:width" content="9" /><meta name="twitter:image" content="' . $url . '" />';
+};
+$own = 'https://cdn.example/2026/01/photo-1024x576.jpg?w=9';
+$check( 'until its card is drawn, its photo stays', $tags( $own ) === uncover( $tags( $own ) ) );
+store( $id, key( $id ), 'jpeg' );
+$check( 'then the card goes over it, in any size', '<meta property="og:title" content="x" />' === uncover( $tags( $own ) ) && false !== strpos( current_image()[0], "/hemog/$id.jpg" ) );
+$check( 'an image that somebody chose stays', $tags( 'https://x.example/chosen.jpg' ) === uncover( $tags( 'https://x.example/chosen.jpg' ) ) );
+delete_option( SETTINGS );
+$check( 'without the setting the photo is back', $tags( $own ) === uncover( $tags( $own ) ) && false === strpos( (string) ( current_image()[0] ?? '' ), '/hemog/' ) );
+wp_reset_query();
+foreach ( array( $id, $other, $photo ) as $gone ) {
+	wp_delete_post( $gone, true );
+}

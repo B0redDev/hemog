@@ -151,11 +151,11 @@ Later elements go over earlier ones. An `img` fills its box, cropped around its 
 | Page | Image |
 |---|---|
 | Any page your SEO plugin gives an image | That one, always |
-| A post or page with a featured image | Its featured image |
+| A post or page with a featured image | Its featured image, or a card with it on when you turn that on in the settings |
 | A post or page without one | A card with its title over your latest photos. Until it is drawn, the site's card |
 | Home page, archives, search | A card with the site's name over your latest posts |
 
-Many hosts don't let PHP run programs, so your browser draws the cards in the background while you are in the admin, usually a few seconds after you publish. Authors draw those of their own posts; administrators and editors draw all of them, 20 old posts at a time. A card drawn while a photo was missing is drawn again later. They are stored as ordinary JPEG files in `wp-content/uploads/hemog`, which keep their names when they change.
+Many hosts don't let PHP run programs, so your browser draws the cards in the background while you are in the admin, usually a few seconds after you publish. Authors draw those of their own posts; administrators and editors draw all of them, 20 old posts at a time, or all at once with **Draw all now** in the settings. A card drawn while a photo was missing is drawn again later. They are stored as ordinary JPEG files in `wp-content/uploads/hemog`, which keep their names when they change.
 
 It needs WordPress 6.5 and PHP 7.4, and was tested with Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework and Slim SEO. If you use a page cache, empty it once after installing.
 

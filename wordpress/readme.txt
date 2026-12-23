@@ -29,7 +29,7 @@ The drawing engine, `assets/engine/dist/hemog.wasm`, is written in Blood. Its so
 
 = Which posts get a card? =
 
-Published posts and pages without a featured image. A post with a featured image uses that. The home page, archives and search results share one card, with the site's name and the latest titles.
+Published posts and pages without a featured image. A post with a featured image uses that, unless you turn on "Draw a card for posts with a featured image too" in Settings → hemog: then its image goes on the card, with the title. An image you chose for a post in your SEO plugin wins either way. The home page, archives and search results share one card, with the site's name and the latest titles.
 
 = Can I make my own design? =
 
@@ -37,7 +37,11 @@ Yes. Design it by clicking on the card with `npx hemog preview card.html`, on an
 
 = I have hundreds of old posts. =
 
-They are drawn from the latest, 20 at a time, while an administrator or an editor has an admin page open. Until a post has its card, it shows the one of the site.
+They are drawn from the latest, 20 at a time, while an administrator or an editor has an admin page open. To have them all at once, press "Draw all now" in Settings → hemog and keep that page open. Until a post has its card, it shows the one of the site.
+
+= My titles are in Japanese, Chinese or another script. =
+
+The font of the plugin has Latin and Cyrillic letters. Import a design with a font that has yours: .ttf, .woff and .woff2 all work, also with every weight in one file. Settings → hemog says when a title has letters that the font lacks. Right-to-left scripts aren't supported yet.
 
 = The page has no image yet. =
 

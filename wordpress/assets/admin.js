@@ -2,6 +2,7 @@
 ( function ( $, apiFetch ) {
 	const PER_VISIT = 20; // cards at a time; the next heartbeat goes on
 	let busy = false;
+	let everything = false; // whoever asked for all of them waits here, and can stop
 	let refused = false; // the template can't be drawn: the next page load tries again
 
 	function draw( worker, card ) {
@@ -25,22 +26,37 @@
 			return;
 		}
 		busy = true;
-		const done = () => ( busy = false );
+		const done = () => {
+			busy = false;
+			askAll( false );
+		};
 		const drawing = navigator.locks ? navigator.locks.request( 'hemog', { ifAvailable: true }, ( lock ) => lock && drawAll() ) : drawAll();
 		drawing.then( done, done );
+	}
+
+	/** Starts or stops drawing without a pause, and says so on the button of the settings. */
+	function askAll( all ) {
+		everything = all;
+		const button = document.getElementById( 'hemog-all' );
+		if ( button ) {
+			button.textContent = all ? wp.i18n.__( 'Stop', 'hemog-social-cards' ) : wp.i18n.__( 'Draw all now', 'hemog-social-cards' );
+		}
 	}
 
 	async function drawAll() {
 		let worker;
 		let drawn = 0;
+		let more = true;
 		try {
-			while ( drawn < PER_VISIT ) {
-				const { card } = await apiFetch( { path: '/hemog/v1/next' } );
+			while ( everything || drawn < PER_VISIT ) {
+				const { card, left } = await apiFetch( { path: '/hemog/v1/next' } );
 				if ( ! card ) {
+					more = false;
 					break;
 				}
 				worker = worker || new Worker( window.hemogWorker, { type: 'module' } );
-				say( wp.i18n.sprintf( wp.i18n.__( 'Drawing the card of “%s”…', 'hemog-social-cards' ), card.title ) );
+				// translators: 1: a title, 2: a number
+				say( wp.i18n.sprintf( wp.i18n.__( 'Drawing the card of “%1$s”… %2$d left', 'hemog-social-cards' ), card.title, left ) );
 				const drawing = await draw( worker, card );
 				if ( drawing.error ) {
 					refused = true;
@@ -53,12 +69,16 @@
 				}
 				// an empty card marks one that can't be drawn, so that it doesn't hold up the others
 				await apiFetch( {
-					path: `/hemog/v1/cards/${ card.target }?key=${ card.key }&complete=${ drawing.complete ? 1 : 0 }`,
+					path: `/hemog/v1/cards/${ card.target }?key=${ card.key }&complete=${ drawing.complete ? 1 : 0 }&lacking=${ drawing.warnings.some( ( warning ) => warning.startsWith( 'no font has' ) ) ? 1 : 0 }`,
 					method: 'POST',
 					headers: { 'Content-Type': 'image/jpeg' },
 					body: drawing.image,
 				} );
 				drawn++;
+			}
+			if ( more ) {
+				say( wp.i18n.__( 'More cards are waiting: they go on in a minute, or with the button below.', 'hemog-social-cards' ) );
+				return;
 			}
 			say( drawn ? wp.i18n.__( 'All cards are up to date. Reload to see the new one.', 'hemog-social-cards' ) : wp.i18n.__( 'All cards are up to date.', 'hemog-social-cards' ) );
 		} catch ( error ) {
@@ -149,7 +169,15 @@
 			soon();
 		} );
 
-		// a design made in the editor: card.html, card.json and maybe card.font.ttf
+		field( 'all' ).addEventListener( 'click', () => {
+			askAll( ! everything );
+			refused = false;
+			if ( everything ) {
+				run(); // or it joins the one that is going on
+			}
+		} );
+
+		// a design made in the editor: card.html, card.json and maybe card.font.woff2
 		field( 'import' ).addEventListener( 'change', async ( { target } ) => {
 			const files = [ ...target.files ];
 			const ending = ( end ) => files.find( ( { name } ) => name.toLowerCase().endsWith( end ) );
@@ -157,10 +185,10 @@
 			const taken = [];
 			try {
 				const { brand = {} } = ending( '.json' ) ? JSON.parse( await ending( '.json' ).text() ) : {};
-				const font = ending( '.ttf' );
+				const font = ending( '.ttf' ) || ending( '.woff' ) || ending( '.woff2' );
 				if ( font ) {
 					const bytes = await font.arrayBuffer();
-					const { font: name } = await apiFetch( { path: '/hemog/v1/font', method: 'POST', headers: { 'Content-Type': 'font/ttf' }, body: bytes } );
+					const { font: name } = await apiFetch( { path: '/hemog/v1/font', method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes } );
 					picked = new Uint8Array( bytes );
 					setFont( name );
 					taken.push( font.name );
@@ -204,6 +232,7 @@
 	$( preview );
 	$( run );
 	$( document ).on( 'heartbeat-tick', run );
+	$( () => window.wp.heartbeat || setInterval( run, 60000 ) ); // some sites have it taken away
 	// in the block editor, as soon as a post is saved: its link may be shared right after
 	let saving = false;
 	window.wp.data?.subscribe( () => {
