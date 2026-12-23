@@ -4,7 +4,7 @@ Tags: open graph, og image, social media, featured image, seo
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.4.0
+Stable tag: 0.4.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -44,6 +44,9 @@ They are drawn from the latest, 20 at a time, while an administrator or an edito
 Open the admin with an administrator or editor account and wait a few seconds. If you use a page cache, empty it once after installing the plugin.
 
 == Changelog ==
+
+= 0.4.1 =
+* The plugin is now called hemog – Social Cards.
 
 = 0.4.0 =
 * Your own design: a template in HTML and CSS in Settings → hemog, with a live preview.

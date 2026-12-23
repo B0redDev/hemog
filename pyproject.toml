@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hemog"
-version = "0.4.0"
+version = "0.4.1"
 description = "Photo-rich Open Graph images, fast. Drawn by an engine written in Blood."
 readme = "README.md"
 license = "MIT"

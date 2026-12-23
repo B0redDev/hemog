@@ -1,6 +1,6 @@
 {
   "name": "hemog",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Photo-rich Open Graph images, fast. An engine written in Blood, compiled to WebAssembly.",
   "keywords": ["open-graph", "og-image", "social-cards", "astro", "withastro", "emdash", "emdash-plugin", "cloudflare-workers", "wasm"],
   "license": "MIT",
