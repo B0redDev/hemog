@@ -127,6 +127,8 @@ It is a small part of HTML and CSS on purpose, and it comes out very close to wh
 - **Elements:** `div`, `section`, `article`, `header`, `footer`, `main`, `p`, `h1` to `h6`, `img`, and `<hemog-wall>`, the tilted wall of the items' photos (`shape="landscape"` for videos). None has margins, and only headings are bold. Text can't mix styles inside a line: there is no `span`.
 - **Layout:** `display` (`block`, `flex`), `flex-direction`, `justify-content`, `align-items`, `gap`, `flex` (a number), `width`, `height`, `padding`, `margin`, `position` (`relative`, `absolute`), `top`, `right`, `bottom`, `left`, `inset`, `overflow`.
 - **Looks:** `background` (a color or a `linear-gradient`), `background-color`, `border-radius`, `color`.
+- **Edges:** `border: 6px solid var(--accent)`, on all four sides, and one `box-shadow`, such as `0 20px 60px rgba(0, 0, 0, 0.5)`.
+- **Turning:** `transform: rotate(-6deg)`, or in perspective `transform: perspective(1000px) rotateX(20deg) rotateY(-20deg)`. What is in the element turns with it.
 - **Dots:** `--dither: 4px` prints an `img`, a gradient or the wall in square dots of that size. The ink of a photo is its `color`: `color: var(--accent); --dither: 4px` is a photo in your accent color. A light ink draws the light parts and a dark one the dark parts, compared with the image's own `background` or else the card's. Leave it out for the photo as it is.
 - **Text:** `font-size`, `font-weight` (400, 700), `line-height`, `text-align`, `text-transform`, `line-clamp`. With `--min-font-size`, text shrinks down to that size to fit its `line-clamp`, its `height`, the column it is in and its longest word, and only then is cut.
 - **Selectors:** tags, `.classes`, `#ids`, combined, nested with a space or `>`, in lists.

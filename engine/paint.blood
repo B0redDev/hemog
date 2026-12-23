@@ -30,9 +30,8 @@ const COARSE: u64 = 6
 const SHADOW_W: u64 = 200
 const SHADOW_H: u64 = 105
 
-/// Three box blurs along a line, close to a Gaussian of 40 card pixels.
-priv fn blur_line(mut line: [u8], mut spare: [u8]) {
-    let sigma = 40.0f64 / COARSE.to_f64()
+/// Three box blurs along a line, close to a Gaussian.
+priv fn blur_line(mut line: [u8], mut spare: [u8], sigma: f64) {
     let sigma2 = sigma * sigma / 3.0
     let l = (((12.0 * sigma2 + 1.0).sqrt() - 1.0) / 2.0).floor()
     let radius = l + (2.0 * l + 1.0) * (l * (l + 1.0) - 3.0 * sigma2) / (6.0 * (sigma2 - (l + 1.0) * (l + 1.0)))
@@ -53,12 +52,12 @@ priv fn blur_line(mut line: [u8], mut spare: [u8]) {
     }
 }
 
-priv fn blur_rows(mut plane: Vec<u8>, w: u64) {
+priv fn blur_rows(mut plane: Vec<u8>, w: u64, sigma: f64) {
     let spare: Vec<u8> = Vec.filled(w, 0)
     for y in 0..plane.len() / w {
         let line = plane.slice_mut(y * w, (y + 1) * w)
         let s = spare.slice_mut(0, w)
-        blur_line(mut line, mut s)
+        blur_line(mut line, mut s, sigma)
     }
 }
 
@@ -68,6 +67,13 @@ priv fn transpose(src: view Vec<u8>, w: u64, h: u64) -> Vec<u8> {
         for x in 0..w { out[x * h + y] = src[y * w + x] }
     }
     out
+}
+
+priv fn blurred(move plane: Vec<u8>, w: u64, h: u64, sigma: f64) -> Vec<u8> {
+    blur_rows(mut plane, w, sigma)
+    let turned = transpose(plane, w, h)
+    blur_rows(mut turned, h, sigma)
+    transpose(turned, h, w)
 }
 
 /// The layer's shadow at coarse size: its alpha cast down and to the left, blurred.
@@ -80,10 +86,8 @@ priv fn shadow(layer: view image.Image) -> Vec<u8> {
         }
     }
     let plane: Vec<u8> = [(sum / (COARSE * COARSE).to_u32()).to_u8() for sum in sums]
-    blur_rows(mut plane, SHADOW_W)
-    let turned = transpose(plane, SHADOW_W, SHADOW_H)
-    blur_rows(mut turned, SHADOW_H)
-    transpose(turned, SHADOW_H, SHADOW_W)
+    // 40 pixels of the card
+    blurred(move plane, SHADOW_W, SHADOW_H, 40.0 / COARSE.to_f64())
 }
 
 /// The coarse cells before and after a card pixel, and the weight of the second in twelfths.

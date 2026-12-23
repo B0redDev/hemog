@@ -43,11 +43,21 @@ priv fn luminance(c: u32) -> f64 {
 }
 
 /// The contrast of a color with what is behind a line, at the quarter of it where it is lowest.
-priv fn contrast(pixels: [u8], line: Line, color: u32) -> f64 {
+priv fn contrast(pixels: [u8], line: Line, color: u32, plane: Plane) -> f64 {
     let own = luminance(color)
     let found: Vec<f64> = []
+    if plane.turned {
+        for row in 0..(line.h / 3.0).to_u64() {
+            for column in 0..(line.w / 5.0).to_u64() {
+                let (x, y) = plane.put(line.x + column.to_f64() * 5.0, line.y + row.to_f64() * 3.0)
+                if x < 0.0 || y < 0.0 || x >= W.to_f64() || y >= H.to_f64() { continue }
+                let under = luminance(std.bytes.load_u32_le(pixels, (y.to_u64() * W + x.to_u64()) * 4))
+                found.push((std.f64.max(own, under) + 0.05) / (std.f64.min(own, under) + 0.05))
+            }
+        }
+    }
     let (left, top, right, bottom) = visible(line.x, line.y, line.w, line.h)
-    let y = top
+    let y = if plane.turned { bottom } else { top }
     while y < bottom {
         let x = left
         while x < right {
@@ -90,7 +100,7 @@ pub fn Review.logo(mut r: Review, file: [u8]) {
 }
 
 /// Looks at a text before it is painted. `lines` are where each of its lines goes: left, baseline and width.
-pub fn Review.text(mut r: Review, node: u64, text: str, spot: view Spot, lines: view Vec<(f64, f64, f64)>, caps: f64, color: u32, pixels: [u8]) {
+pub fn Review.text(mut r: Review, node: u64, text: str, spot: view Spot, lines: view Vec<(f64, f64, f64)>, caps: f64, color: u32, pixels: [u8], plane: Plane) {
     let name = quoted(text)
     if spot.lines[spot.lines.len() - 1].ends_with("…") && !text.ends_with("…") { r.say("$name is cut: it has more words than its lines can hold") }
     if spot.size < LEAST_SIZE { r.say("$name is ${spot.size.to_i64()}px: too small where cards are shown small") }
@@ -99,11 +109,14 @@ pub fn Review.text(mut r: Review, node: u64, text: str, spot: view Spot, lines: 
     for k in 0..lines.len() {
         let at = lines[k]
         let line = Line { node, x: at.0, y: at.1 - caps, w: at.2, h: caps }
-        left = left || line.x < -2.0
-        top = top || line.y < -2.0
-        right = right || line.x + line.w > W.to_f64() + 2.0
-        bottom = bottom || at.1 > H.to_f64() + 2.0
-        lowest = std.f64.min(lowest, contrast(pixels, line, color))
+        let (x, y, w, h) = plane.around(line.x, line.y, line.w, line.h)
+        left = left || x < -2.0
+        top = top || y < -2.0
+        right = right || x + w > W.to_f64() + 2.0
+        bottom = bottom || y + h > H.to_f64() + 2.0
+        lowest = std.f64.min(lowest, contrast(pixels, line, color, plane))
+        // the box around a turned line is larger than the line: it would cover what it doesn't
+        if plane.turned { continue }
         for i in 0..r.lines.len() {
             let other = r.lines[i]
             if other.node == node { continue }

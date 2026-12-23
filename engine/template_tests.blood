@@ -70,7 +70,7 @@ test "gradients know their direction, colors and places" {
 
 test "a mistake is named" {
     for (html, culprit) in [
-        ("<style>p { box-shadow: none }</style>", "box-shadow"), ("<style>p { color: reddish }</style>", "reddish"),
+        ("<style>p { filter: none }</style>", "filter"), ("<style>p { color: reddish }</style>", "reddish"),
         ("<style>p { font-size: 2em }</style>", "2em"), ("<style>p:hover { gap: 0 }</style>", "p:hover"), ("<style>p > { gap: 0 }</style>", "p >"),
         ("<style>@media print {}</style>", "@media"), ("<style>p { color: {{title}} }</style>", "{{title}}"),
         ("<p>x", "<p>"), ("<table></table>", "<table>"), ("<img src='a.jpg'>", "a.jpg"), ("{{#list}}", "{{#list}}"), ("{{/a}}", "{{/a}}"), ("{{#list}}{{/other}}", "{{/other}}"), ("<div><hemog-wall></hemog-wall></div>", "hemog-wall"), ("<p style='font-weight: 600'></p>", "600"), ("{{list}}", "list"),

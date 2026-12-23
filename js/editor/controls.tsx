@@ -25,19 +25,22 @@ function Group({ label, class: kind, children }: { label: string; class: string;
   );
 }
 
+interface SliderProps { label: string; control: string; value: number; min: number; max: number; step?: number; says: string; put: (value: number) => void }
+const Slider = ({ label, control, value, min, max, step = 1, says, put }: SliderProps) => (
+  <label class="field">
+    <span class="pair">
+      {label}
+      <b>{says}</b>
+    </span>
+    <input type="range" data-control={control} min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} onInput={({ currentTarget }) => put(+currentTarget.value)} />
+  </label>
+);
+
 interface RangeProps { label: string; name: string; min: number; max: number; step?: number; unit?: string; start?: number; empty?: string; here?: number }
 function Range({ label, name, min, max, step = 1, unit = "px", start = min, empty = "", here }: RangeProps) {
   const value = parseFloat(now(name));
   const says = Number.isNaN(value) ? empty : `${+value.toFixed(2)}${unit}`;
-  return (
-    <label class="field">
-      <span class="pair">
-        {label}
-        <b>{here && here < Math.round(value) ? `${says}, here ${here}px` : says}</b>
-      </span>
-      <input type="range" data-control={name} min={Math.min(min, value || min)} max={Math.max(max, value || max)} step={step} value={Number.isNaN(value) ? start : value} onInput={({ currentTarget }) => apply({ [name]: `${+currentTarget.value}${unit}` })} />
-    </label>
-  );
+  return <Slider label={label} control={name} min={min} max={max} step={step} value={Number.isNaN(value) ? start : value} says={here && here < Math.round(value) ? `${says}, here ${here}px` : says} put={(value) => apply({ [name]: `${value}${unit}` })} />;
 }
 
 /** Buttons of which one is on: a label, the properties it sets or what it does, and whether it is the one. */
@@ -100,15 +103,15 @@ function hexOf(value: string) {
   return value === "white" ? "#ffffff" : "#000000";
 }
 
-function Color({ label, name, none = false }: { label: string; name: string; none?: boolean }) {
-  const value = now(name);
+interface ColorProps { label: string; name: string; none?: boolean; value?: string; put?: (value: string) => void }
+function Color({ label, name, none = false, value = now(name), put: send = (value) => apply({ [name]: value }) }: ColorProps) {
   const swatches = [...BRAND.map((id) => [`Your ${id} color`, `var(--${id})`, state.content[id]]), ["White", "white", "#fff"], ["Black", "black", "#000"]];
-  const swatch = (title: string, put: string, shade?: string) => <button type="button" title={title} aria-label={title} data-control={`${name} ${title}`} class={shade ? "" : "none"} style={shade && { background: shade }} aria-pressed={value === put} onClick={() => apply({ [name]: put })} />;
+  const swatch = (title: string, put: string, shade?: string) => <button type="button" title={title} aria-label={title} data-control={`${name} ${title}`} class={shade ? "" : "none"} style={shade && { background: shade }} aria-pressed={value === put} onClick={() => send(put)} />;
   return (
     <Group label={label} class="colors">
       {none && swatch("None", "transparent")}
       {swatches.map(([title, put, shade]) => swatch(title, put, shade))}
-      <input type="color" title="Any color" aria-label="Any color" data-control={`${name} any`} value={hexOf(value)} onInput={({ currentTarget }) => apply({ [name]: currentTarget.value })} />
+      <input type="color" title="Any color" aria-label="Any color" data-control={`${name} any`} value={hexOf(value)} onInput={({ currentTarget }) => send(currentTarget.value)} />
     </Group>
   );
 }
@@ -176,6 +179,53 @@ function Inside() {
   );
 }
 
+/** The words of a value; what is in parentheses stays with the name before it. */
+const wordsOf = (value: string) => value.match(/[^\s(]+(\([^)]*\))?/g) ?? [];
+
+function Edges() {
+  const [width, , edge = "var(--text)"] = wordsOf(now("border"));
+  const thick = parseFloat(width ?? "") || 0;
+  const border = (thick: number, color: string) => apply({ border: thick ? `${thick}px solid ${color}` : null });
+  const shadow = wordsOf(now("box-shadow"));
+  const color = shadow.pop() ?? "none";
+  const [x = 0, y = 0, blur = 0, spread = 0] = shadow.map(parseFloat);
+  const cast = (x: number, y: number, blur: number, color: string) => apply({ "box-shadow": [x, y, blur, ...(spread ? [spread] : [])].map((n) => (n ? `${n}px` : "0")).concat(color).join(" ") });
+  const some = color !== "none";
+  return (
+    <Section title="Border and shadow">
+      <Slider label="Border" control="border" min={0} max={40} value={thick} says={thick ? `${thick}px` : "none"} put={(n) => border(n, edge)} />
+      {thick > 0 && <Color label="Border color" name="border" value={edge} put={(color) => border(thick, color)} />}
+      <Choice label="Shadow" options={[["None", { "box-shadow": null }, !some], ["Soft", { "box-shadow": "0 20px 60px rgba(0, 0, 0, 0.5)" }, some && blur > 0], ["Hard", { "box-shadow": "12px 12px 0 var(--accent)" }, some && !blur]]} />
+      {some && (
+        <>
+          <Slider label="Shadow to the right" control="shadow x" min={-60} max={60} value={x} says={`${x}px`} put={(x) => cast(x, y, blur, color)} />
+          <Slider label="Shadow down" control="shadow y" min={-60} max={60} value={y} says={`${y}px`} put={(y) => cast(x, y, blur, color)} />
+          <Slider label="Softness" control="shadow blur" min={0} max={120} value={blur} says={`${blur}px`} put={(blur) => cast(x, y, blur, color)} />
+          <Color label="Shadow color" name="box-shadow" value={color} put={(color) => cast(x, y, blur, color)} />
+        </>
+      )}
+    </Section>
+  );
+}
+
+function Turn() {
+  const value = now("transform");
+  const read = (name: string) => parseFloat(value.match(new RegExp(`${name}\\(\\s*(-?[\\d.]+)`, "i"))?.[1] ?? "0");
+  const [around, side, back, far] = [read("rotateZ?"), read("rotateY"), read("rotateX"), read("perspective") || 1000];
+  const turn = (around: number, side: number, back: number, far: number) => {
+    const steps = [side || back ? `perspective(${far}px)` : "", back ? `rotateX(${back}deg)` : "", side ? `rotateY(${side}deg)` : "", around ? `rotate(${around}deg)` : ""];
+    apply({ transform: steps.filter(Boolean).join(" ") || null });
+  };
+  return (
+    <Section title="Turn">
+      <Slider label="Rotate" control="rotate" min={-180} max={180} value={around} says={`${around}°`} put={(n) => turn(n, side, back, far)} />
+      <Slider label="Turn sideways" control="rotateY" min={-70} max={70} value={side} says={`${side}°`} put={(n) => turn(around, n, back, far)} />
+      <Slider label="Lean back" control="rotateX" min={-70} max={70} value={back} says={`${back}°`} put={(n) => turn(around, side, n, far)} />
+      {(side !== 0 || back !== 0) && <Slider label="Seen from" control="perspective" min={400} max={2400} step={50} value={far} says={`${far}px`} put={(n) => turn(around, side, back, n)} />}
+    </Section>
+  );
+}
+
 function Placement({ node }: { node: Node }) {
   const { model } = state;
   const loose = isFree(model, node);
@@ -233,6 +283,8 @@ export function Controls() {
             </Section>
           )}
           {node.parent && <Placement node={node} />}
+          <Edges />
+          {node.parent && <Turn />}
         </>
       )}
     </div>

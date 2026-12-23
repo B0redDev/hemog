@@ -111,12 +111,15 @@ export function engine(load) {
       if (typeof template !== "string" || !template) throw new TypeError("the template must be the HTML text, not empty");
       return draw(frame(title, [...items], { template, data, brand, quality, review }));
     },
-    /** Where the elements with a `data-at` are drawn, for an editor: `size` is that of their text, once it fits. */
+    /** Where the elements with a `data-at` are drawn, for an editor: `size` is that of their text, once it fits, and
+     * `corners` where those of a turned one are seen, clockwise from its top left. */
     async boxes(template, { title = "", items = [], data, brand } = {}) {
       const { data: lines } = await run("hemog_boxes", frame(title, [...items], { template, data, brand }));
       return new TextDecoder().decode(lines).split("\n").filter(Boolean).map((line) => {
-        const [mark, x, y, width, height, size] = line.split(" ");
-        return { mark, x: +x, y: +y, width: +width, height: +height, size: +size };
+        const [mark, ...numbers] = line.split(" ");
+        const [x, y, width, height, size, ...ends] = numbers.map(Number);
+        const corners = [0, 2, 4, 6].map((i) => ({ x: ends[i], y: ends[i + 1] }));
+        return { mark, x, y, width, height, size, ...(ends.length && { corners }) };
       });
     },
   };

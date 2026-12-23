@@ -106,6 +106,33 @@ test("a text that can shrink fits its height and its column, and shrinks before 
   assert.equal((await size('<h1 data-at="t" style="font-size: 100px; height: 90px; width: 300px">Two words</h1>')).size, 100);
 });
 
+test("borders, shadows and transforms", async () => {
+  const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
+  const box = "position: absolute; left: 400px; top: 200px; width: 400px; height: 200px";
+  // a border takes room, also from what is placed freely
+  const [frame, inside, free] = await drawing.boxes(`<div data-at="a" style="${box}; border: 10px solid #ffffff; padding: 5px"><p data-at="b">x</p><div data-at="c" style="position: absolute; top: 0; right: 0; width: 20px; height: 20px"></div></div>`);
+  assert.deepEqual([frame.width, inside.x, inside.y, inside.width, free.x, free.y], [400, 415, 215, 370, 770, 210]);
+  assert.equal(frame.corners, undefined);
+  // a quarter turn, clockwise around the middle, with what is inside
+  const [turned, child] = await drawing.boxes(`<div data-at="a" style="${box}; transform: rotate(90deg)"><div data-at="b" style="width: 100px; height: 100px"></div></div>`);
+  assert.deepEqual([turned.x, turned.corners], [400, [{ x: 700, y: 100 }, { x: 700, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 100 }]]);
+  assert.deepEqual(child.corners[0], { x: 700, y: 100 });
+  // these are what Chrome's getBoundingClientRect says of the same boxes
+  const [leans] = await drawing.boxes(`<div data-at="a" style="${box}; transform: perspective(600px) rotateY(40deg)"></div>`);
+  assert.deepEqual(leans.corners.map(({ x, y }) => [x, y]), [[405, 173], [726, 218], [726, 382], [405, 427]]);
+  const works = (css, tag = "div") => drawing.render(`<${tag} style="${tag === "div" ? box : ""}; ${css}"></${tag}>`);
+  for (const css of ["border: none", "box-shadow: none", "transform: none", "transform: rotate(0)", "box-shadow: 4px 4px var(--accent)", "border: 300px solid white", "box-shadow: 0 0 200px 50px black", "box-shadow: 0 0 9px -500px black", "transform: rotate(180deg)", "left: -900px; transform: rotate(30deg); box-shadow: 0 0 80px black; border: 4px solid white; background: linear-gradient(red, white)".replace("red", "black")]) await works(css);
+  const fails = [
+    ["border: 2px dashed white", /^border: 2px dashed white: write it as 6px solid/], ["border-top: 2px solid white", /border-top: write border:/],
+    ["box-shadow: 0 0 9px white, 0 0 9px black", /write one shadow/], ["box-shadow: inset 0 0 9px white", /box-shadow: inset should be in px/], ["box-shadow: 0 0 900px white", /at most 200px soft/],
+    ["transform: scale(2)", /transform: scale\(2\): a card has perspective/], ["transform: rotate(1rad)", /should be in degrees/], ["transform: rotateY(90deg)", /edge-on/], ["transform: perspective(100px) rotateY(80deg)", /too close to the eye/],
+  ];
+  for (const [css, message] of fails) await assert.rejects(works(css), { message }, css);
+  await assert.rejects(works("transform: rotate(4deg)", "body"), /the body can't be turned/);
+  await assert.rejects(works("border: 4px solid white", "hemog-wall"), /hemog-wall takes no transform/);
+  await assert.rejects(drawing.render('<div style="box-shadow: 0 0 9px black"></div>'.repeat(17)), /at most 16 elements/);
+});
+
 test("a review looks at the logo, and at images that were pushed away", async () => {
   const drawing = engine(() => WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url))));
   const logo = (inner) => ({ brand: { logo: new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64">${inner}</svg>`) } });
@@ -190,9 +217,9 @@ test("the shipped templates draw with everything and with nothing", async () => 
 });
 
 test("a template that can't be drawn says what to fix", async () => {
-  await assert.rejects(render("<style>h1 { box-shadow: 0 0 4px black }</style><h1>x</h1>"), (error) => {
+  await assert.rejects(render("<style>h1 { filter: blur(4px) }</style><h1>x</h1>"), (error) => {
     assert.ok(error instanceof RenderError);
-    assert.match(error.message, /box-shadow/);
+    assert.match(error.message, /filter/);
     return true;
   });
   for (const bad of ["", undefined, 42, new Uint8Array(1)]) await assert.rejects(render(bad), TypeError);

@@ -1,8 +1,9 @@
 // Everything that can be done to the template, to its file and to what is chosen.
 import { drawAll, drawOne } from "./drawing.ts";
-import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, within } from "./model.ts";
+import { type Box, type Moved, type Node, type Place, type Where, add, canMove, change as changed, duplicate, frameOf, isFree, lift, move, nudge, parse, placeAt, remove, roomOf, within } from "./model.ts";
 import { FILES, fromJson } from "./design.ts";
 import { SAMPLE } from "./samples.ts";
+import { moved } from "./turn.ts";
 import { boxes, design, files, fresh, own, recall, state, unsaved, update } from "./store.ts";
 
 /** ?live: the template is a file that `hemog preview` serves and saves. */
@@ -94,7 +95,7 @@ export function reorder(node: Node, target: Node, where: Where) {
   const put = move(model, node, target, where);
   const all = boxes();
   const frame = frameOf(model, { parent: where === "inside" ? target : target.parent });
-  const [box, room] = [all.get(node), all.get(frame)];
+  const [box, room] = [all.get(node), roomOf(model, { parent: where === "inside" ? target : target.parent }, all)];
   if (isFree(model, node) && frame !== frameOf(model, node) && box && room) {
     const now = parse(put.text);
     put.text = placeAt(now, now.nodes[put.index], box, room);
@@ -118,7 +119,7 @@ export function copy() {
   const twin = duplicate(model, node);
   if (twin.text === model.text) return;
   const all = boxes();
-  const [box, frame] = [all.get(node), all.get(frameOf(model, node))];
+  const [box, frame] = [all.get(node), roomOf(model, node, all)];
   if (box && frame && isFree(model, node)) {
     const now = parse(twin.text);
     twin.text = nudge(now, now.nodes[twin.index], { x: 24, y: 24 }, box, frame);
@@ -138,19 +139,21 @@ export function drop() {
 export function shift(x: number, y: number) {
   const all = boxes();
   const node = chosenNode();
-  const [box, frame] = [all.get(node), all.get(frameOf(state.model, node))];
+  const [box, frame] = [all.get(node), roomOf(state.model, node, all)];
   if (!box || !frame || !movable(node)) return;
   const free = parse(lift(state.model, node, all));
   change(nudge(free, free.nodes[state.chosen], { x, y }, box, frame), { kind: `shift ${state.chosen}`, places: carried(node, box, { ...box, x: box.x + x, y: box.y + y }) });
 }
 
 /** The places once an element has gone from one box to another, with what is in it. */
-export function carried(node: Node, from: Box, to: Box, places = state.places) {
+export function carried(node: Node, from: Box, to: Box & Pick<Place, "corners">, places = state.places) {
   const { nodes } = state.model;
+  const by = { x: to.x - from.x, y: to.y - from.y };
   return places.map((place) => {
     const other = nodes[+place.mark];
-    if (other === node) return { ...place, ...to };
-    return within(other, node) ? { ...place, x: place.x + to.x - from.x, y: place.y + to.y - from.y } : place;
+    const corners = place.corners && moved(place.corners, by);
+    if (other === node) return { ...place, corners, ...to };
+    return within(other, node) ? { ...place, x: place.x + by.x, y: place.y + by.y, corners } : place;
   });
 }
 

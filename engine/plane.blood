@@ -1,0 +1,199 @@
+namespace hemog
+
+// `transform`: an element turned on its plane or in space. Its shapes are turned, not its pixels, so that edges and
+// letters stay sharp.
+
+/// How a plane is seen on the card: (x, y) goes to (m0 x + m1 y + m2, m3 x + m4 y + m5) / (m6 x + m7 y + m8).
+@derive(Copy)
+pub struct Plane { pub turned: bool = false, pub m: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }
+
+priv fn shifted(x: f64, y: f64) -> Plane { Plane { turned: true, m: [1.0, 0.0, x, 0.0, 1.0, y, 0.0, 0.0, 1.0] } }
+
+/// How far a point is: 1 is where it would be without perspective, 0 where the eye is.
+pub fn Plane.depth(p: Plane, x: f64, y: f64) -> f64 { p.m[6] * x + p.m[7] * y + p.m[8] }
+
+@inline
+pub fn Plane.put(p: Plane, x: f64, y: f64) -> (f64, f64) {
+    let w = p.m[6] * x + p.m[7] * y + p.m[8]
+    ((p.m[0] * x + p.m[1] * y + p.m[2]) / w, (p.m[3] * x + p.m[4] * y + p.m[5]) / w)
+}
+
+/// The plane `q`, on the plane `p`.
+pub fn Plane.with(p: Plane, q: Plane) -> Plane {
+    let out = Plane { turned: true }
+    for row in 0..3u64 {
+        for column in 0..3u64 {
+            let sum: f64 = 0.0
+            for k in 0..3u64 { sum += p.m[row * 3 + k] * q.m[k * 3 + column] }
+            out.m[row * 3 + column] = sum
+        }
+    }
+    out
+}
+
+/// From the card back to the plane. It is the inverse but for a factor, which `put` divides away.
+pub fn Plane.back(p: Plane) -> Plane {
+    let m = p.m
+    Plane {
+        turned: true,
+        m: [
+            m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4],
+            m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
+            m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3],
+        ],
+    }
+}
+
+/// The corners of a box on the card, clockwise from its top left.
+pub fn Plane.corners(p: Plane, x: f64, y: f64, w: f64, h: f64) -> [(f64, f64); 4] {
+    [p.put(x, y), p.put(x + w, y), p.put(x + w, y + h), p.put(x, y + h)]
+}
+
+/// The box around those corners: x, y, width, height.
+pub fn Plane.around(p: Plane, x: f64, y: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {
+    if !p.turned { return (x, y, w, h) }
+    let (left, top) = p.put(x, y)
+    let (right, bottom) = (left, top)
+    for at in p.corners(x, y, w, h) {
+        left = std.f64.min(left, at.0)
+        top = std.f64.min(top, at.1)
+        right = std.f64.max(right, at.0)
+        bottom = std.f64.max(bottom, at.1)
+    }
+    (left.floor(), top.floor(), right.ceil() - left.floor(), bottom.ceil() - top.floor())
+}
+
+/// A path on a plane, as it is seen on the card.
+pub fn Plane.path(p: Plane, move path: svg.PathBuf) -> svg.PathBuf {
+    if !p.turned { return path }
+    // without perspective a curve is still a curve, through the points that lead it
+    let flat = p.m[6] == 0.0 && p.m[7] == 0.0
+    let out = svg.path_buf_new(path.cmds.len() * 2)
+    let (x0, y0): (f64, f64) = (0.0, 0.0)
+    for cmd in path.cmds {
+        match cmd {
+            .Move { x, y } => {
+                let to = p.put(x, y)
+                out.move_to(to.0, to.1)
+                x0 = x
+                y0 = y
+            }
+            .Line { x, y } => {
+                let to = p.put(x, y)
+                out.line_to(to.0, to.1)
+                x0 = x
+                y0 = y
+            }
+            .Quad { cx, cy, x, y } => {
+                if flat {
+                    let (c, to) = (p.put(cx, cy), p.put(x, y))
+                    out.quad_to(c.0, c.1, to.0, to.1)
+                } else {
+                    let n = pieces(std.f64.hypot(cx - x0, cy - y0) + std.f64.hypot(x - cx, y - cy))
+                    for i in 1..n + 1 {
+                        let t = i.to_f64() / n.to_f64()
+                        let u = 1.0 - t
+                        let to = p.put(u * u * x0 + 2.0 * u * t * cx + t * t * x, u * u * y0 + 2.0 * u * t * cy + t * t * y)
+                        out.line_to(to.0, to.1)
+                    }
+                }
+                x0 = x
+                y0 = y
+            }
+            .Cubic { c1x, c1y, c2x, c2y, x, y } => {
+                if flat {
+                    let (a, b, to) = (p.put(c1x, c1y), p.put(c2x, c2y), p.put(x, y))
+                    out.cubic_to(a.0, a.1, b.0, b.1, to.0, to.1)
+                } else {
+                    let n = pieces(std.f64.hypot(c1x - x0, c1y - y0) + std.f64.hypot(c2x - c1x, c2y - c1y) + std.f64.hypot(x - c2x, y - c2y))
+                    for i in 1..n + 1 {
+                        let t = i.to_f64() / n.to_f64()
+                        let u = 1.0 - t
+                        let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+                        let to = p.put(a * x0 + b * c1x + c * c2x + d * x, a * y0 + b * c1y + c * c2y + d * y)
+                        out.line_to(to.0, to.1)
+                    }
+                }
+                x0 = x
+                y0 = y
+            }
+            .Close => out.close(),
+        }
+    }
+    out
+}
+
+/// How many straight lines make a curve of some length: never more than 0.03 pixels from it.
+priv fn pieces(long: f64) -> u64 { std.f64.clamp((6.5 * long).sqrt().ceil(), 1.0, 200.0).to_u64() }
+
+/// The color of a pixel of the card that shows a plane: the mean of n × n points of it.
+@inline
+priv fn averaged(back: Plane, px: u64, py: u64, n: u64, color: (f64, f64) -> u32) -> u32 {
+    let (red, green, blue, alpha): (u32, u32, u32, u32) = (0, 0, 0, 0)
+    for row in 0..n {
+        for column in 0..n {
+            let (x, y) = back.put(px.to_f64() + (column.to_f64() + 0.5) / n.to_f64(), py.to_f64() + (row.to_f64() + 0.5) / n.to_f64())
+            let c = color(x, y)
+            let a = c >> 24
+            red += (c & 255) * a
+            green += ((c >> 8) & 255) * a
+            blue += ((c >> 16) & 255) * a
+            alpha += a
+        }
+    }
+    if alpha == 0 { return 0 }
+    let half = alpha / 2
+    let all = (n * n).to_u32()
+    ((alpha + all / 2) / all << 24) | ((blue + half) / alpha << 16) | ((green + half) / alpha << 8) | (red + half) / alpha
+}
+
+/// The color of a picture at a point of it, between the four pixels around.
+priv fn between_pixels(pixels: [u8], w: u64, h: u64, x: f64, y: f64) -> u32 {
+    let (fx, fy) = (std.f64.clamp(x - 0.5, 0.0, (w - 1).to_f64()), std.f64.clamp(y - 0.5, 0.0, (h - 1).to_f64()))
+    let (x0, y0) = (fx.to_u64(), fy.to_u64())
+    let (x1, y1) = (std.num.min<u64>(x0 + 1, w - 1), std.num.min<u64>(y0 + 1, h - 1))
+    let (tx, ty) = (((fx - x0.to_f64()) * 16.0).round().to_u32(), ((fy - y0.to_f64()) * 16.0).round().to_u32())
+    let corners: [(u64, u64, u32); 4] = [(x0, y0, (16 - tx) * (16 - ty)), (x1, y0, tx * (16 - ty)), (x0, y1, (16 - tx) * ty), (x1, y1, tx * ty)]
+    let (red, green, blue, alpha): (u32, u32, u32, u32) = (0, 0, 0, 0)
+    for at in corners {
+        let c = std.bytes.load_u32_le(pixels, (at.1 * w + at.0) * 4)
+        let a = (c >> 24) * at.2
+        red += (c & 255) * a
+        green += ((c >> 8) & 255) * a
+        blue += ((c >> 16) & 255) * a
+        alpha += a
+    }
+    if alpha == 0 { return 0 }
+    let half = alpha / 2
+    ((alpha + 128) >> 8 << 24) | ((blue + half) / alpha << 16) | ((green + half) / alpha << 8) | (red + half) / alpha
+}
+
+/// The pixel of a picture at a point of it.
+priv fn pixel_at(pixels: [u8], w: u64, h: u64, x: f64, y: f64) -> u32 {
+    let (column, row) = (std.f64.clamp(x, 0.0, (w - 1).to_f64()).to_u64(), std.f64.clamp(y, 0.0, (h - 1).to_f64()).to_u64())
+    std.bytes.load_u32_le(pixels, (row * w + column) * 4)
+}
+
+/// The plane of every node, or nothing when none is turned. What is in an element turns with it.
+priv fn planes(doc: view Doc, styles: view Vec<Style>, spots: view Vec<Spot>) -> Vec<Plane> fails { BadInput } {
+    let some = false
+    for i in 0..styles.len() { some = some || styles[i].plane.turned }
+    if !some { return [] }
+    let out: Vec<Plane> = Vec.with_capacity(spots.len())
+    for i in 0..spots.len() {
+        let own = styles[i].plane
+        let plane = if i == 0 { Plane {} } else { out[doc.nodes[i].parent] }
+        let (x, y, w, h) = snapped(spots[i])
+        if own.turned {
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0)
+            plane = plane.with(shifted(cx, cy)).with(own).with(shifted(0.0 - cx, 0.0 - cy))
+        }
+        if plane.turned {
+            for at in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
+                if plane.depth(at.0, at.1) < 0.1 { fail BadInput { reason: "transform: something this large comes too close to the eye: write a larger perspective()" } }
+            }
+        }
+        out.push(plane)
+    }
+    out
+}

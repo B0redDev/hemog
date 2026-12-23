@@ -7,6 +7,7 @@ namespace hemog
 const FIXED: u64 = 7
 
 const MAX_CLIPS: u64 = 16
+const MAX_SHADOWS: u64 = 16
 
 pub struct Scene {
     priv parts: Vec<Part>
@@ -14,6 +15,8 @@ pub struct Scene {
     priv doc: Doc
     priv styles: Vec<Style>
     priv spots: Vec<Spot>
+    /// None when no element is turned.
+    priv planes: Vec<Plane>
     priv fonts: Fonts
     /// The nodes that show an image.
     pub pictures: Vec<u64>
@@ -140,11 +143,28 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
         }
     }
     let spots = arrange(doc, styles, sizes, fonts)
+    if styles[0].plane.turned { fail BadInput { reason: "transform: the body can't be turned: turn a div in it" } }
+    for i in 1..spots.len() {
+        let own = styles[i]
+        if doc.nodes[i].tag == "hemog-wall" && (own.plane.turned || own.border > 0.0 || own.shadow.color > 0) {
+            fail BadInput { reason: "hemog-wall takes no transform, border or box-shadow: it covers the whole card" }
+        }
+    }
+    let turned = planes(doc, styles, spots)?
     let pictures: Vec<u64> = []
     for i in 0..spots.len() {
         let (x, y, w, h) = snapped(spots[i])
-        if sizes[i].w <= 0.0 || w < 1.0 || h < 1.0 || x >= W.to_f64() || y >= H.to_f64() || x + w <= 0.0 || y + h <= 0.0 { continue }
-        if w > MAX_IMAGE || h > MAX_IMAGE { fail BadInput { reason: "an image can be drawn at most ${MAX_IMAGE.to_i64()}px wide and tall" } }
+        if sizes[i].w <= 0.0 || w < 1.0 || h < 1.0 { continue }
+        // turned, it may come into sight
+        if turned.len() > 0 && turned[i].turned {
+            let (a, b, c, d) = turned[i].around(x, y, w, h)
+            x = a
+            y = b
+            w = c
+            h = d
+        }
+        if x >= W.to_f64() || y >= H.to_f64() || x + w <= 0.0 || y + h <= 0.0 { continue }
+        if spots[i].w > MAX_IMAGE + 0.5 || spots[i].h > MAX_IMAGE + 0.5 { fail BadInput { reason: "an image can be drawn at most ${MAX_IMAGE.to_i64()}px wide and tall" } }
         pictures.push(i)
     }
     let lost = ""
@@ -158,13 +178,15 @@ pub fn stage(input: [u8]) -> Option<Scene> fails { BadInput } {
     let notes = ["{{$name}} has no value" for name in missing]
     if !lost.is_empty() { notes.push(no_font(lost)) }
     .Some(Scene {
-        parts: move parts, card: move card, doc: move doc, styles: move styles, spots: move spots, fonts: move fonts,
+        parts: move parts, card: move card, doc: move doc, styles: move styles, spots: move spots, planes: move turned, fonts: move fonts,
         pictures: move pictures, wall: move wall, complete, notes: move notes,
     })
 }
 
+priv fn Scene.plane(s: view Scene, i: u64) -> Plane { if s.planes.len() > 0 { s.planes[i] } else { Plane {} } }
+
 /// Where the elements with a `data-at` are, for an editor: a line each, with that mark, x, y, width and height, and
-/// the size its text was drawn at, or 0.
+/// the size its text was drawn at, or 0. Of one that is turned, also its corners, clockwise from the top left.
 pub fn Scene.boxes(s: view Scene) -> str {
     let out = ""
     for i in 0..s.spots.len() {
@@ -178,7 +200,12 @@ pub fn Scene.boxes(s: view Scene) -> str {
         }
         let size: f64 = 0.0
         for c in node.children { size = std.f64.max(size, s.spots[c].size) }
-        out.push("${node.mark} ${x.to_i64()} ${y.to_i64()} ${w.to_i64()} ${h.to_i64()} ${size.to_i64()}\n")
+        out.push("${node.mark} ${x.to_i64()} ${y.to_i64()} ${w.to_i64()} ${h.to_i64()} ${size.to_i64()}")
+        let plane = s.plane(i)
+        if plane.turned {
+            for at in plane.corners(x, y, w, h) { out.push(" ${at.0.round().to_i64()} ${at.1.round().to_i64()}") }
+        }
+        out.push("\n")
     }
     out
 }
@@ -199,9 +226,8 @@ pub fn Scene.picture(s: view Scene, input: [u8], k: u64) -> Option<image.Image> 
     } catch { _ => .None }
 }
 
-priv fn rounded(x: f64, y: f64, w: f64, h: f64, radius: Length) -> svg.PathBuf {
-    let path = svg.path_buf_new(16)
-    let (rx, ry): (f64, f64) = match radius {
+priv fn radii(w: f64, h: f64, radius: Length) -> (f64, f64) {
+    match radius {
         .Auto => (0.0, 0.0),
         .Px(r) => {
             let least = std.f64.min(r, std.f64.min(w, h) / 2.0)
@@ -209,8 +235,57 @@ priv fn rounded(x: f64, y: f64, w: f64, h: f64, radius: Length) -> svg.PathBuf {
         }
         .Part(k) => (std.f64.min(k, 0.5) * w, std.f64.min(k, 0.5) * h),
     }
+}
+
+priv fn rounded(x: f64, y: f64, w: f64, h: f64, radius: Length) -> svg.PathBuf {
+    let path = svg.path_buf_new(16)
+    let (rx, ry) = radii(w, h, radius)
     if w > 0.0 && h > 0.0 { svg.build_rect_path(mut path, x, y, w, h, rx, ry) }
     path
+}
+
+/// The inside of a rounded box, `edge` pixels in from every side.
+priv fn hollow(x: f64, y: f64, w: f64, h: f64, radius: Length, edge: f64) -> svg.PathBuf {
+    let path = svg.path_buf_new(16)
+    let (rx, ry) = radii(w, h, radius)
+    let (wide, tall) = (w - edge * 2.0, h - edge * 2.0)
+    if wide > 0.0 && tall > 0.0 { svg.build_rect_path(mut path, x + edge, y + edge, wide, tall, std.f64.max(0.0, rx - edge), std.f64.max(0.0, ry - edge)) }
+    path
+}
+
+/// The border of a rounded box: its outline, and the inside the other way round, which leaves it empty.
+priv fn ring(x: f64, y: f64, w: f64, h: f64, radius: Length, edge: f64) -> svg.PathBuf {
+    let out = rounded(x, y, w, h, radius)
+    let mirror = Plane { turned: true, m: [-1.0, 0.0, x * 2.0 + w, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }
+    for cmd in mirror.path(hollow(x, y, w, h, radius, edge)).cmds { out.cmds.push(cmd) }
+    out
+}
+
+/// How dark the shadow of a path is at each pixel of the card. There is none where the box itself is. `area` is where
+/// the path is: left, top, width and height.
+priv fn cast(path: svg.PathBuf, area: (f64, f64, f64, f64), blur: f64, box: view Vec<u8>, within: view Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(W * H, 0)
+    // what is beyond the edge of the card also darkens what is on it
+    let pad = (blur * 1.5).ceil() + 4.0
+    let (left, top) = (std.f64.clamp(area.0 - pad, 0.0 - pad, W.to_f64()), std.f64.clamp(area.1 - pad, 0.0 - pad, H.to_f64()))
+    let (right, bottom) = (std.f64.clamp(area.0 + area.2 + pad, left, W.to_f64() + pad), std.f64.clamp(area.1 + area.3 + pad, top, H.to_f64() + pad))
+    let (w, h) = ((right - left).to_u64(), (bottom - top).to_u64())
+    if w == 0 || h == 0 { return out }
+    let sheet = Sheet.new(w, h, Vec.filled(w * h * 4, 0))
+    sheet.fill(shifted(0.0 - left, 0.0 - top).path(path.clone()), WHITE)
+    let plane: Vec<u8> = [sheet.canvas.pixels[i * 4 + 3] for i in 0..w * h]
+    // as in a browser, the blur is twice the deviation
+    if blur > 0.0 { plane = blurred(move plane, w, h, blur / 2.0) }
+    let (x0, y0, x1, y1) = visible(left, top, w.to_f64(), h.to_f64())
+    for y in y0..y1 {
+        let row = (y.to_i64() - top.to_i64()).to_u64() * w
+        for x in x0..x1 {
+            let i = y * W + x
+            let own = div255(plane[row + (x.to_i64() - left.to_i64()).to_u64()].to_u32() * (255 - box[i].to_u32()))
+            out[i] = if within.len() == 0 { own } else { div255(own.to_u32() * within[i].to_u32()) }
+        }
+    }
+    out
 }
 
 priv fn is_square(radius: Length) -> bool {
@@ -282,8 +357,29 @@ priv fn shades(g: Gradient) -> Vec<u32> {
     out
 }
 
-/// `cell` is the side of the dots of a gradient that is dithered: each is the color before it or the one after.
-priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64), mask: view Vec<u8>, cell: u64) {
+/// A gradient on a box: `start + x dx + y dy` is how far along it a point is. `cell` is the side of its dots, or 0.
+priv struct Wash { gradient: Gradient, colors: Vec<u32>, dx: f64, dy: f64, start: f64, long: f64, cell: u64 }
+
+/// The color at a point. In dots, each is the color before it or the one after.
+priv fn Wash.at(s: view Wash, x: f64, y: f64) -> u32 {
+    if s.cell == 0 {
+        let t = s.start + (x * s.dx + y * s.dy) / s.long
+        return s.colors[(std.f64.clamp(t, 0.0, 1.0) * (SHADES - 1).to_f64()).round().to_u64()]
+    }
+    // a turned element can be off the card, where a place is negative
+    let far = 8.0 * 1024.0
+    let side = s.cell.to_f64()
+    let (column, row) = ((x / side).floor(), (y / side).floor())
+    let t = s.start + ((column * side + side / 2.0) * s.dx + (row * side + side / 2.0) * s.dy) / s.long
+    let g = s.gradient
+    let k: u64 = 0
+    while k + 2 < g.count && t > g.stops[k + 1].at { k += 1 }
+    let (a, b) = (g.stops[k], g.stops[k + 1])
+    let part = if b.at > a.at { (t - a.at) / (b.at - a.at) } else { 1.0 }
+    if part > threshold((column + far).to_u64(), (row + far).to_u64()) { b.color } else { a.color }
+}
+
+priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64), mask: view Vec<u8>, cell: u64, plane: Plane) {
     let (x, y, w, h) = box
     // towards a corner, the middle line goes through the other two
     let (gx, gy): (f64, f64) = if g.corner { (g.dx * h, g.dy * w) } else { (g.dx, g.dy) }
@@ -291,25 +387,16 @@ priv fn fill_gradient(mut canvas: Vec<u8>, g: Gradient, box: (f64, f64, f64, f64
     if norm <= 0.0 { return }
     let (dx, dy) = (gx / norm, gy / norm)
     let long = std.f64.max(1.0, (w * dx).abs() + (h * dy).abs())
-    let colors = shades(g)
     let start = 0.5 - ((x + w / 2.0) * dx + (y + h / 2.0) * dy) / long
-    if cell > 0 {
-        stamp(mut canvas, visible(x, y, w, h), mask) { px, py =>
-            let (column, row) = (px / cell, py / cell)
-            let half = cell.to_f64() / 2.0
-            let t = start + (((column * cell).to_f64() + half) * dx + ((row * cell).to_f64() + half) * dy) / long
-            let k: u64 = 0
-            while k + 2 < g.count && t > g.stops[k + 1].at { k += 1 }
-            let (a, b) = (g.stops[k], g.stops[k + 1])
-            let part = if b.at > a.at { (t - a.at) / (b.at - a.at) } else { 1.0 }
-            if part > threshold(column, row) { b.color } else { a.color }
-        }
+    let wash = Wash { gradient: g, colors: if cell > 0 { [] } else { shades(g) }, dx, dy, start, long, cell }
+    if plane.turned {
+        let back = plane.back()
+        let n: u64 = if cell > 0 { 4 } else { 1 }
+        let (left, top, wide, tall) = plane.around(x, y, w, h)
+        stamp(mut canvas, visible(left, top, wide, tall), mask) { px, py => averaged(back, px, py, n) { u, v => wash.at(u, v) } }
         return
     }
-    stamp(mut canvas, visible(x, y, w, h), mask) { px, py =>
-        let t = start + ((px.to_f64() + 0.5) * dx + (py.to_f64() + 0.5) * dy) / long
-        colors[(std.f64.clamp(t, 0.0, 1.0) * (SHADES - 1).to_f64()).round().to_u64()]
-    }
+    stamp(mut canvas, visible(x, y, w, h), mask) { px, py => wash.at(px.to_f64() + 0.5, py.to_f64() + 0.5) }
 }
 
 priv fn premultiplied(c: u32) -> u32 {
@@ -335,7 +422,7 @@ priv fn fill_path(mut sheet: Sheet, path: svg.PathBuf, color: u32, mask: view Ve
 priv fn Scene.is_placed(s: view Scene, i: u64) -> bool {
     let at = i
     loop {
-        if s.styles[at].absolute { return true }
+        if s.styles[at].absolute || s.styles[at].plane.turned { return true }
         if at == 0 { return false }
         at = s.doc.nodes[at].parent
     }
@@ -352,6 +439,7 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
     if s.card.review && is_svg(mark) { review.logo(mark) }
     // each box that clips has a mask; 0 is no mask
     let masks: Vec<Vec<u8>> = [[]]
+    let shadows: u64 = 0
     let inside: Vec<u64> = Vec.filled(s.spots.len(), 0)
     // in document order: later elements go over earlier ones
     for i in 0..s.spots.len() {
@@ -360,19 +448,35 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
         let within = inside[i]
         let (x, y, w, h) = snapped(spot)
         let below = within
+        let plane = s.plane(i)
         if style.clip && i > 0 {
             if masks.len() > MAX_CLIPS { fail BadInput { reason: "overflow: hidden works on at most $MAX_CLIPS elements" } }
-            let mask = coverage(rounded(x, y, w, h, style.radius), masks[within])
+            let mask = coverage(plane.path(hollow(x, y, w, h, style.radius, style.border)), masks[within])
             masks.push(move mask)
             below = masks.len() - 1
         }
         for c in s.doc.nodes[i].children { inside[c] = below }
-        if style.background >> 24 > 0 { fill_path(mut sheet, rounded(x, y, w, h, style.radius), style.background, masks[within]) }
+        if style.shadow.color >> 24 > 0 {
+            if shadows == MAX_SHADOWS { fail BadInput { reason: "box-shadow works on at most $MAX_SHADOWS elements" } }
+            shadows += 1
+            let more = style.shadow.spread
+            let (rx, _) = radii(w, h, style.radius)
+            // round corners stay as round, further out; a circle stays a circle
+            let radius: Length = if style.radius is .Part(_) { style.radius } else if rx > 0.0 { .Px(std.f64.max(0.0, rx + more)) } else { .Auto }
+            let (sx, sy, sw, sh) = (x + style.shadow.x - more, y + style.shadow.y - more, w + more * 2.0, h + more * 2.0)
+            let (left, top, wide, tall) = plane.around(sx, sy, sw, sh)
+            // whole pixels, so that the blurred copy lies on the card's
+            let area = (left.floor(), top.floor(), wide.ceil() + 1.0, tall.ceil() + 1.0)
+            let own = coverage(plane.path(rounded(x, y, w, h, style.radius)), masks[0])
+            let dark = cast(plane.path(rounded(sx, sy, sw, sh, radius)), area, style.shadow.blur, own, masks[within])
+            stamp(mut sheet.canvas.pixels, (0, 0, W, H), dark) { _, _ => style.shadow.color }
+        }
+        if style.background >> 24 > 0 { fill_path(mut sheet, plane.path(rounded(x, y, w, h, style.radius)), style.background, masks[within]) }
         let pictured = next < s.pictures.len() && s.pictures[next] == i
         if style.gradient.count > 0 || pictured {
-            let own: Vec<u8> = if is_square(style.radius) { [] } else { coverage(rounded(x, y, w, h, style.radius), masks[within]) }
+            let own: Vec<u8> = if is_square(style.radius) && !plane.turned { [] } else { coverage(plane.path(rounded(x, y, w, h, style.radius)), masks[within]) }
             let mask = if own.len() > 0 { own } else { masks[within].clone() }
-            if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask, style.dither) }
+            if style.gradient.count > 0 { fill_gradient(mut sheet.canvas.pixels, style.gradient, (x, y, w, h), mask, style.dither, plane) }
             if pictured {
                 if s.card.review && !s.is_placed(i) { review.picture(x, y, w, h) }
                 if pictures[next] is .Some(photo) {
@@ -385,13 +489,27 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
                         print_dots(mut printed, photo.w.to_u64(), photo.h.to_u64(), left, top, Dots { cell: style.dither, ink: style.color }, paper)
                     }
                     let pixels: [u8] = if style.dither > 0 { printed.view_of() } else { photo.pixels.view_of() }
-                    stamp(mut sheet.canvas.pixels, visible(x, y, w, h), mask) { px, py =>
-                        std.bytes.load_u32_le(pixels, (((py.to_i64() - top) * wide + px.to_i64() - left) * 4).to_u64())
+                    if plane.turned {
+                        let back = plane.back()
+                        let (wide, tall) = (photo.w.to_u64(), photo.h.to_u64())
+                        let (a, b, c, d) = plane.around(x, y, w, h)
+                        let area = visible(a, b, c, d)
+                        // dots keep their edges; a photo is smooth
+                        if style.dither > 0 {
+                            stamp(mut sheet.canvas.pixels, area, mask) { px, py => averaged(back, px, py, 4) { u, v => pixel_at(pixels, wide, tall, u - x, v - y) } }
+                        } else {
+                            stamp(mut sheet.canvas.pixels, area, mask) { px, py => averaged(back, px, py, 2) { u, v => between_pixels(pixels, wide, tall, u - x, v - y) } }
+                        }
+                    } else {
+                        stamp(mut sheet.canvas.pixels, visible(x, y, w, h), mask) { px, py =>
+                            std.bytes.load_u32_le(pixels, (((py.to_i64() - top) * wide + px.to_i64() - left) * 4).to_u64())
+                        }
                     }
                 } else { complete = false }
                 next += 1
             }
         }
+        if style.border > 0.0 { fill_path(mut sheet, plane.path(ring(x, y, w, h, style.radius, style.border)), style.edge, masks[within]) }
         if s.doc.nodes[i].tag == "hemog-wall" {
             if s.wall is .Some(p) {
                 // the photos fade into the plain color under them
@@ -419,8 +537,8 @@ pub fn Scene.compose(s: view Scene, input: [u8], pictures: view Vec<Option<image
                 at += faces.advance(c, spot.size)
             }
         }
-        if s.card.review { review.text(i, s.doc.nodes[i].text, spot, placed, faces.caps(spot.size), style.color, sheet.canvas.pixels) }
-        fill_path(mut sheet, path, style.color, masks[within])
+        if s.card.review { review.text(i, s.doc.nodes[i].text, spot, placed, faces.caps(spot.size), style.color, sheet.canvas.pixels, plane) }
+        fill_path(mut sheet, plane.path(move path), style.color, masks[within])
     }
     let notes = s.notes.clone()
     for note in review.notes { notes.push(note.clone()) }

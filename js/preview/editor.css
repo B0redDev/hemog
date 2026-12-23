@@ -68,6 +68,13 @@ header .row { gap: 0.5rem; margin-left: auto; }
 /* with a white edge, or it would be lost on a red card */
 #over i { position: absolute; border: 2px solid var(--red); box-shadow: 0 0 0 1px #fff; pointer-events: none; }
 #over i.near { border-width: 1px; }
+/* what is turned */
+#over svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#over polygon { fill: transparent; stroke: var(--red); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+#over polygon.edge { stroke: #fff; stroke-width: 4px; }
+#over svg.near polygon { stroke-width: 1px; }
+#over svg.near .edge { stroke-width: 3px; }
+#over svg.chosen polygon { cursor: move; pointer-events: auto; touch-action: none; }
 #over i.chosen { cursor: move; pointer-events: auto; touch-action: none; }
 #over i.guide { border: 0; background: var(--red); }
 #over b { position: absolute; width: 10px; height: 10px; border: 1px solid #fff; background: var(--red); touch-action: none; }
@@ -85,6 +92,8 @@ header .row { gap: 0.5rem; margin-left: auto; }
 #over b:is([data-grip="w"], [data-grip="e"]) { top: calc(50% - 5px); cursor: ew-resize; }
 #over b:is([data-grip="nw"], [data-grip="se"]) { cursor: nwse-resize; }
 #over b:is([data-grip="ne"], [data-grip="sw"]) { cursor: nesw-resize; }
+#over b.loose[data-grip] { right: auto; bottom: auto; margin: -6px 0 0 -6px; }
+#over b.loose::after { inset: -6px !important; }
 #notes { padding-top: 0.5rem; background: var(--page); box-shadow: 0 0 0 4px var(--page); }
 #error { color: var(--error); overflow-wrap: anywhere; }
 #fix { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0; }

@@ -1,9 +1,10 @@
 // The large card: what has the outline is what moves, and it goes where it is let go.
 import { carried, change, choose, chosenNode, movable } from "./actions.ts";
 import { drawAll, preview } from "./drawing.ts";
-import { type Box, type Boxes, CARD, type Length, type Model, type Node, type Place, fit, frameOf, lift, parse, placeAt, takes, within } from "./model.ts";
+import { type Box, type Boxes, CARD, type Length, type Model, type Node, type Place, fit, lift, parse, placeAt, roomOf, takes, within } from "./model.ts";
 import { type Axis, type Guides, snap, snapEdge } from "./snap.ts";
 import { boxes, redraw, state } from "./store.ts";
+import { type Axes, axesOf, covers, into, moved as shifted, pulled, seen } from "./turn.ts";
 
 const NEAR = 8; // pixels of the screen in which something pulls
 const SEEN = 24; // of the card: what always stays in sight of what is moved
@@ -16,10 +17,13 @@ interface Drag {
   from: { x: number; y: number };
   places: Place[];
   boxes: Boxes;
-  start: Box;
+  start: Box & Partial<Place>;
+  /** Which way the element is turned, and which way what it is in. */
+  own: Axes;
+  outer: Axes;
   frame: Box;
   others: Box[];
-  box: Box;
+  box: Box & Pick<Place, "corners">;
   guides: Guides;
   /** The template with the element out of the order, from the first movement on. */
   base?: Model;
@@ -41,9 +45,9 @@ function onCard({ clientX, clientY, currentTarget }: Press) {
 }
 
 /** The elements under a point, the topmost first; a shade over a photo comes after it, and the card itself last. */
-function under({ x, y }: { x: number; y: number }) {
+function under(at: { x: number; y: number }) {
   const { nodes } = state.model;
-  const found = state.places.filter((box) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height).map(({ mark }) => +mark);
+  const found = state.places.filter((place) => covers(place, at)).map(({ mark }) => +mark);
   const all = [...new Set(found.reverse())];
   const bare = (i: number) => takes(nodes[i]) && !nodes.some(({ parent }) => parent === nodes[i]);
   return [...all.filter((i) => !bare(i)), ...all.filter(bare), 0];
@@ -72,13 +76,15 @@ function press(event: Press) {
   if (!node) return;
   const { model, places } = state;
   const all = boxes();
-  const [start, frame] = [all.get(node), all.get(frameOf(model, node))];
+  const [start, frame] = [all.get(node), roomOf(model, node, all)];
   if (!start || !frame) return;
   const index = model.nodes.indexOf(node);
   // what it lines up with: not what moves along, nor what is as large as the card
-  const others = [...all].filter(([other, { width, height }]) => !within(other, node) && !within(node, other) && (width < CARD.width || height < CARD.height)).map(([, box]) => box);
+  const others = [...all].filter(([other, { width, height }]) => !within(other, node) && !within(node, other) && (width < CARD.width || height < CARD.height)).map(([, box]) => seen(box));
+  let around = node.parent;
+  while (around && !all.get(around)?.corners) around = around.parent;
   event.currentTarget.setPointerCapture(event.pointerId);
-  drag = { pointer: event.pointerId, node, grip, from, places, boxes: all, start, frame, others, box: start, guides: {}, text: model.text, again: index === state.chosen };
+  drag = { pointer: event.pointerId, node, grip, from, places, boxes: all, start, own: axesOf(start), outer: axesOf(around ? all.get(around) : undefined), frame, others, box: start, guides: {}, text: model.text, again: index === state.chosen };
   if (index !== state.chosen) choose(index);
 }
 
@@ -101,14 +107,19 @@ function moved(event: Press) {
   // Alt lets it go anywhere
   const reach = event.altKey ? 0 : NEAR * at.scale;
   if (drag.grip) {
-    pull(drag, by, reach, event.shiftKey);
+    // the sides of what is turned are not on the lines of the others
+    pull(drag, into(drag.own, by), drag.start.corners ? 0 : reach, event.shiftKey);
+    drag.box = pulled(drag.start, drag.box, drag.own, drag.outer);
     const sizes: Length[] = [...(/[ew]/.test(drag.grip) ? (["width"] as const) : []), ...(/[ns]/.test(drag.grip) || event.shiftKey ? (["height"] as const) : [])];
     drag.text = fit(drag.base, node, drag.box, drag.frame, sizes);
   } else {
-    const to = { ...drag.start, x: drag.start.x + by.x, y: drag.start.y + by.y };
+    const start = seen(drag.start);
+    const to = { ...start, x: start.x + by.x, y: start.y + by.y };
     const { box, guides } = reach ? snap(to, drag.others, reach) : { box: to, guides: {} };
     const inside = (value: number, size: number, room: number) => Math.round(Math.min(Math.max(value, Math.min(SEEN, size) - size), room - Math.min(SEEN, size)));
-    drag.box = { ...box, x: inside(box.x, box.width, CARD.width), y: inside(box.y, box.height, CARD.height) };
+    const went = { x: inside(box.x, box.width, CARD.width) - start.x, y: inside(box.y, box.height, CARD.height) - start.y };
+    const step = into(drag.outer, went);
+    drag.box = { ...drag.start, x: Math.round(drag.start.x + step.x), y: Math.round(drag.start.y + step.y), corners: drag.start.corners && shifted(drag.start.corners, went) };
     drag.guides = guides;
     drag.text = placeAt(drag.base, node, drag.box, drag.frame);
   }
@@ -169,6 +180,29 @@ function released(event: Press) {
 
 const at = ({ x, y, width, height }: Box) => ({ left: `${(x / CARD.width) * 100}%`, top: `${(y / CARD.height) * 100}%`, width: `${(width / CARD.width) * 100}%`, height: `${(height / CARD.height) * 100}%` });
 
+/** Where on an element a grip is, from 0 to 1. */
+const placeOf = (grip: string) => ({ x: grip.includes("w") ? 0 : grip.includes("e") ? 1 : 0.5, y: grip.includes("n") ? 0 : grip.includes("s") ? 1 : 0.5 });
+
+/** The outline of an element, also of one that is turned. */
+function Shape({ box, kind = "", grips = [] }: { box: Box & Pick<Place, "corners">; kind?: string; grips?: string[] }) {
+  if (!box.corners) return <i class={kind} style={at(box)}>{grips.map((grip) => <b data-grip={grip} />)}</i>;
+  const points = box.corners.map(({ x, y }) => `${x},${y}`).join(" ");
+  const [a, b, c, d] = box.corners;
+  const between = (one: number, two: number, three: number, four: number, { x, y }: { x: number; y: number }) => (one * (1 - x) + two * x) * (1 - y) + (four * (1 - x) + three * x) * y;
+  return (
+    <>
+      <svg class={kind} viewBox={`0 0 ${CARD.width} ${CARD.height}`}>
+        <polygon class="edge" points={points} />
+        <polygon points={points} />
+      </svg>
+      {grips.map((grip) => {
+        const on = placeOf(grip);
+        return <b class="loose" data-grip={grip} style={{ left: `${(between(a.x, b.x, c.x, d.x, on) / CARD.width) * 100}%`, top: `${(between(a.y, b.y, c.y, d.y, on) / CARD.height) * 100}%` }} />;
+      })}
+    </>
+  );
+}
+
 function Outline() {
   const node = chosenNode();
   const grips = node.words ? ["w", "e"] : ["n", "s", "w", "e", "nw", "ne", "sw", "se"];
@@ -176,23 +210,19 @@ function Outline() {
     const { x, y } = drag.guides;
     return (
       <>
-        <i class="chosen" style={at(drag.box)} />
+        <Shape kind="chosen" box={drag.box} />
         {x !== undefined && <i class="guide" style={at({ ...CARD, x: Math.min(x, CARD.width - 2), width: 2 })} />}
         {y !== undefined && <i class="guide" style={at({ ...CARD, y: Math.min(y, CARD.height - 2), height: 2 })} />}
       </>
     );
   }
-  const of = (index: number): Box[] => (index ? state.places.filter(({ mark }) => +mark === index) : [CARD]);
+  const of = (index: number): (Box & Partial<Place>)[] => (index ? state.places.filter(({ mark }) => +mark === index) : [CARD]);
   const own = of(state.chosen);
   const can = movable(node);
   return (
     <>
-      {own.map((box) => (
-        <i class={can ? "chosen" : ""} style={at(box)}>
-          {can && own.length === 1 && grips.map((grip) => <b data-grip={grip} />)}
-        </i>
-      ))}
-      {near > 0 && near !== state.chosen && of(near).map((box) => <i class="near" style={at(box)} />)}
+      {own.map((box) => <Shape box={box} kind={can ? "chosen" : ""} grips={can && own.length === 1 ? grips : []} />)}
+      {near > 0 && near !== state.chosen && of(near).map((box) => <Shape box={box} kind="near" />)}
     </>
   );
 }

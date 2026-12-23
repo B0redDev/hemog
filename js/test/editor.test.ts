@@ -4,7 +4,8 @@ import { test } from "node:test";
 
 import { RenderError } from "hemog";
 import { engine } from "../core.js";
-import { CARD, PIECES, add, canMove, describe, duplicate, fit, frameOf, isFree, lift, linesOf, locate, marked, move, nudge, parse, placeAt, remove, resize, set, settle, unset, valueOf, within } from "../editor/model.ts";
+import { axesOf, covers, into, pulled, seen } from "../editor/turn.ts";
+import { CARD, PIECES, add, canMove, change, describe, duplicate, fit, frameOf, isFree, lift, linesOf, locate, marked, move, nudge, parse, placeAt, remove, resize, roomOf, set, settle, unset, valueOf, within } from "../editor/model.ts";
 import { snap, snapEdge } from "../editor/snap.ts";
 
 const wasm = WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url)));
@@ -291,4 +292,29 @@ test("half-written text is read without failing", () => {
     const model = parse(text.slice(0, end));
     for (const node of model.nodes) for (const name of ["color", "left"]) valueOf(model, node, name);
   }
+});
+
+test("what is turned is caught, moved and pulled where it is seen", () => {
+  const flat = { x: 400, y: 200, width: 400, height: 200 };
+  const turned = { ...flat, corners: [{ x: 700, y: 100 }, { x: 700, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 100 }] };
+  assert.ok(covers(flat, { x: 420, y: 300 }) && !covers(turned, { x: 420, y: 300 }));
+  assert.ok(covers(turned, { x: 600, y: 120 }) && !covers(flat, { x: 600, y: 120 }));
+  assert.deepEqual(seen(turned), { x: 500, y: 100, width: 200, height: 400 });
+  const own = axesOf(turned);
+  assert.deepEqual(into(own, { x: 0, y: 50 }), { x: 50, y: 0 });
+  // its right side, seen at the bottom, goes down by 100: the top stays where it was seen
+  const pull = pulled(turned, { ...flat, width: 500 }, own, axesOf());
+  assert.deepEqual([pull.x, pull.y, pull.width, pull.corners], [350, 250, 500, [{ x: 700, y: 100 }, { x: 700, y: 600 }, { x: 500, y: 600 }, { x: 500, y: 100 }]]);
+});
+
+test("borders and transforms count for what is placed in them, and can be taken away", () => {
+  const model = parse('<style>.a { border: 10px solid white } .b { transform: rotate(3deg) }</style><div class="a" style="position: relative"><p>x</p></div><div class="b"><p>y</p></div><div class="b"></div>');
+  const [, a, x, b, y] = model.nodes;
+  const boxes = new Map([[a, { x: 100, y: 100, width: 300, height: 200 }], [b, CARD]]);
+  assert.deepEqual(roomOf(model, x, boxes), { x: 110, y: 110, width: 280, height: 180 });
+  assert.equal(frameOf(model, y), b);
+  assert.ok(!change(model, a, { border: null }).includes("solid"));
+  // two share the rule: only one is straightened
+  const straight = parse(change(model, b, { transform: null }));
+  assert.deepEqual([3, 5].map((i) => valueOf(straight, straight.nodes[i], "transform")), ["none", "rotate(3deg)"]);
 });

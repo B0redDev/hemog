@@ -28,8 +28,8 @@ export interface Model { text: string; nodes: Node[]; styles: (Range & { at: num
 /** In pixels of the card. */
 export interface Box { x: number; y: number; width: number; height: number }
 /** Where the engine drew an element: `mark` is its number, `size` that of its text. */
-export interface Place extends Box { mark: string; size?: number }
-export type Boxes = Map<Node, Box & { size?: number }>;
+export interface Place extends Box { mark: string; size?: number; /** Of one that is turned: where its corners are seen, clockwise from its top left. */ corners?: { x: number; y: number }[] }
+export type Boxes = Map<Node, Box & Partial<Place>>;
 export type Where = "before" | "after" | "inside";
 export type Length = "width" | "height";
 /** A new text, and the number an element has in it. */
@@ -43,6 +43,7 @@ const DEFAULTS: Record<string, string> = {
   "font-size": "32px", "line-height": "1.2", "text-align": "left", "text-transform": "none", "font-weight": "400", color: "var(--text)",
   background: "transparent", padding: "0", margin: "0", gap: "0", display: "block", "flex-direction": "row", "justify-content": "flex-start",
   "align-items": "stretch", position: "static", width: "auto", height: "auto", "border-radius": "0", overflow: "visible", flex: "0", "--dither": "none",
+  border: "none", "box-shadow": "none", transform: "none",
 };
 const PROPERTIES = [...Object.keys(DEFAULTS), ...SIDES, "inset", "background-color", "line-clamp", "--min-font-size"];
 const ELEMENTS = ["body", "div", "section", "article", "header", "footer", "main", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "style", "hemog-wall"];
@@ -312,15 +313,16 @@ export function unset(model: Model, node: Node, name: string) {
   return splice(model.text, at, to, "");
 }
 
-/** Sets several properties of one node. null takes one away; a side that others share becomes `auto` instead. */
+/** Sets several properties of one node. null takes one away; one that others share becomes `auto` or `none` instead. */
 export function change(model: Model, node: Node, pairs: Pairs) {
   const index = model.nodes.indexOf(node);
   return Object.entries(pairs).reduce((text, [name, value]) => {
     const now = parse(text);
     if (value !== null) return set(now, now.nodes[index], name, value);
     const without = parse(unset(now, now.nodes[index], name));
-    const left = SIDES.includes(name) && given(without, without.nodes[index])[name];
-    return left && left.value !== "auto" ? set(without, without.nodes[index], name, "auto") : without.text;
+    const none = SIDES.includes(name) ? "auto" : DEFAULTS[name] === "none" ? "none" : "";
+    const left = none && given(without, without.nodes[index])[name];
+    return left && left.value !== none ? set(without, without.nodes[index], name, none) : without.text;
   }, model.text);
 }
 
@@ -431,8 +433,16 @@ export const isFree = (model: Model, node: Node) => valueOf(model, node, "positi
 /** The node whose box a free node is placed in. */
 export function frameOf(model: Model, node: { parent: Node | null }): Node {
   let up = node.parent ?? model.nodes[0];
-  while (up.parent && !["relative", "absolute"].includes(valueOf(model, up, "position"))) up = up.parent;
+  while (up.parent && !["relative", "absolute"].includes(valueOf(model, up, "position")) && valueOf(model, up, "transform") === "none") up = up.parent;
   return up;
+}
+
+/** The room a free node is placed in: what is inside the border of its frame. */
+export function roomOf(model: Model, node: { parent: Node | null }, boxes: Boxes): Box | undefined {
+  const frame = frameOf(model, node);
+  const box = boxes.get(frame);
+  const edge = parseFloat(valueOf(model, frame, "border")) || 0;
+  return box && { x: box.x + edge, y: box.y + edge, width: box.width - edge * 2, height: box.height - edge * 2 };
 }
 
 /** For each direction: its two sides, what they are now, and the room there is. */
@@ -549,7 +559,7 @@ export function lift(model: Model, node: Node, boxes: Boxes) {
     const now = parse(text);
     return step(now, (other) => now.nodes[model.nodes.indexOf(other)]);
   }, model.text));
-  return placeAt(out, out.nodes[index], box, boxes.get(frameOf(model, node))!);
+  return placeAt(out, out.nodes[index], box, roomOf(model, node, boxes)!);
 }
 
 /** Puts a free node back in the order, and takes back the room that `lift` had left for it. */

@@ -51,6 +51,10 @@ pub struct Gradient {
     pub stops: [Stop; 8] = [Stop {}; 8]
 }
 
+/// `box-shadow`: how far it is moved, how soft it is, how much larger than the box, and its color. Transparent is none.
+@derive(Copy)
+pub struct Shadow { pub x: f64 = 0.0, pub y: f64 = 0.0, pub blur: f64 = 0.0, pub spread: f64 = 0.0, pub color: u32 = 0 }
+
 /// The computed values of a node. Sides are top, right, bottom, left. Colors are packed 0xAABBGGRR, not premultiplied.
 @derive(Copy)
 pub struct Style {
@@ -67,6 +71,11 @@ pub struct Style {
     pub background: u32 = 0
     pub gradient: Gradient = Gradient {}
     pub radius: Length = Length.Auto
+    /// How thick the border is, which the padding already has in it, and its color.
+    pub border: f64 = 0.0
+    pub edge: u32 = 0
+    pub shadow: Shadow = Shadow {}
+    pub plane: Plane = Plane {}
     /// The side of the dots that an image, a gradient or the wall is printed in. 0 is not.
     pub dither: u64 = 0
     /// `overflow: hidden`

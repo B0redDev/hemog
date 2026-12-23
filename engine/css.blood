@@ -31,6 +31,25 @@ priv fn arguments(value: str) -> Vec<str> {
     out
 }
 
+/// The words of a value: what is in parentheses stays with the name before it.
+priv fn words(value: str) -> Vec<str> {
+    let d: [u8] = value
+    let out: Vec<str> = []
+    let depth: u64 = 0
+    let from: u64 = 0
+    for i in 0..d.len() {
+        if d[i] == '(' { depth += 1 }
+        if d[i] == ')' { depth = depth.saturating_sub(1) }
+        if depth > 0 || (d[i] != ' ' && d[i] != ')') { continue }
+        let word = value[from..i + 1].trim()
+        if !word.is_empty() { out.push(word) }
+        from = i + 1
+    }
+    let last = value[from..].trim()
+    if !last.is_empty() { out.push(last) }
+    out
+}
+
 /// The inside of `name(…)`.
 priv fn inside(value: str, name: str) -> Option<str> {
     if value.starts_with(name) && value.ends_with(")") { .Some(value[name.len()..value.len() - 1].trim()) } else { .None }
@@ -180,6 +199,65 @@ priv fn gradient_of(list: str, palette: Palette) -> Gradient fails { BadInput } 
     g
 }
 
+/// Reads `perspective(900px) rotateX(10deg) rotateY(-20deg) rotate(3deg)`.
+priv fn turned(value: str) -> Plane fails { BadInput } {
+    if value == "none" { return Plane {} }
+    // rows of four: x, y, z and the depth that the others are divided by
+    let m: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    for word in words(value) {
+        let step: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        if inside(word, "perspective(") is .Some(far) {
+            step[14] = -1.0 / number("perspective", (try far.strip_suffix("px")).ok() ?? far, 100.0, 10000.0)?
+        } else {
+            let name = word[..(try word.find("(")).ok() ?? word.len()]
+            // the two directions that turn into each other
+            let (a, b): (u64, u64) = match name {
+                "rotate" | "rotatez" => (0, 1),
+                "rotatex" => (1, 2),
+                "rotatey" => (2, 0),
+                _ => fail BadInput { reason: "transform: $word: a card has perspective(900px), rotateX(10deg), rotateY(10deg) and rotate(10deg)" },
+            }
+            let angle = inside(word, "$name(") ?? ""
+            let .Some(digits) = (if angle == "0" { Option.Some("0") } else { (try angle.strip_suffix("deg")).ok() }) else {
+                fail BadInput { reason: "transform: $word should be in degrees, such as $name(10deg)" }
+            }
+            let turn = number("transform", digits, -360.0, 360.0)? * std.f64.PI / 180.0
+            let (sin, cos) = (turn.sin(), turn.cos())
+            step[a * 4 + a] = cos
+            step[a * 4 + b] = 0.0 - sin
+            step[b * 4 + a] = sin
+            step[b * 4 + b] = cos
+        }
+        let next: [f64; 16] = [0.0; 16]
+        for row in 0..4u64 {
+            for column in 0..4u64 {
+                for k in 0..4u64 { next[row * 4 + column] = next[row * 4 + column] + m[row * 4 + k] * step[k * 4 + column] }
+            }
+        }
+        m = next
+    }
+    // what is on a card has no thickness: z is always 0 before, and nothing is asked of it after
+    let out = Plane { turned: true, m: [m[0], m[1], m[3], m[4], m[5], m[7], m[12], m[13], m[15]] }
+    if (out.m[0] * out.m[4] - out.m[1] * out.m[3]).abs() < 0.01 { fail BadInput { reason: "transform: $value turns it edge-on, where it can't be seen" } }
+    out
+}
+
+/// Reads `0 20px 60px rgba(0, 0, 0, 0.5)`.
+priv fn shadow_of(value: str, palette: Palette) -> Shadow fails { BadInput } {
+    if value == "none" { return Shadow {} }
+    let all = words(value)
+    let n = all.len()
+    if n < 3 || n > 5 || arguments(value).len() > 1 {
+        fail BadInput { reason: "box-shadow: $value: write one shadow, such as 0 20px 60px rgba(0, 0, 0, 0.5)" }
+    }
+    let v: [f64; 4] = [0.0; 4]
+    for i in 0..n - 1 { v[i] = pixels("box-shadow", all[i], if i == 2 { 0.0 } else { -4000.0 })? }
+    if v[2] > MAX_BLUR { fail BadInput { reason: "box-shadow: ${all[2]}: it can be at most ${MAX_BLUR.to_i64()}px soft" } }
+    Shadow { x: v[0], y: v[1], blur: v[2], spread: v[3], color: paint("box-shadow", all[n - 1], palette)? }
+}
+
+const MAX_BLUR: f64 = 200.0
+
 priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadInput } {
     let (name, value): (view str, view str) = (d.name, d.value)
     match name {
@@ -224,6 +302,15 @@ priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadIn
         }
         "--dither" => s.dither = if value == "none" { 0 } else { number(name, (try value.strip_suffix("px")).ok() ?? value, 2.0, 40.0)?.round().to_u64() },
         "border-radius" => s.radius = length(name, value)?,
+        "border" if value == "none" || value == "0" => s.border = 0.0,
+        "border" => {
+            let all = words(value)
+            if all.len() != 3 || all[1] != "solid" { fail BadInput { reason: "border: $value: write it as 6px solid var(--accent)" } }
+            s.border = pixels(name, all[0], 0.0)?
+            s.edge = paint(name, all[2], palette)?
+        }
+        "box-shadow" => s.shadow = shadow_of(value, palette)?,
+        "transform" => s.plane = turned(value)?,
         "color" => s.color = paint(name, value, palette)?,
         "font-size" => s.font_size = std.f64.max(1.0, std.f64.min(pixels(name, value, 1.0)?, 1000.0).round()),
         "line-height" => s.line_height = number(name, value, 0.0, 10.0)?,
@@ -232,6 +319,7 @@ priv fn apply(mut s: Style, d: view Declaration, palette: Palette) fails { BadIn
         "font-family" | "font-style" => fail BadInput { reason: "$name: a card has one font, the brand's" },
         "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => fail BadInput { reason: "unsupported CSS property: $name: write margin: top right bottom left" },
         "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => fail BadInput { reason: "unsupported CSS property: $name: write padding: top right bottom left" },
+        _ if name.starts_with("border-") => fail BadInput { reason: "unsupported CSS property: $name: write border: 6px solid var(--accent) for all four sides, or a div with a background for one" },
         _ => fail BadInput { reason: "unsupported CSS property: $name" },
     }
 }
@@ -390,6 +478,9 @@ pub fn computed(doc: view Doc, palette: Palette) -> Vec<Style> fails { BadInput 
             }
             for d in declarations(node.style)? { apply(mut s, d, palette)? }
         }
+        for k in 0..4u64 { s.padding[k] = s.padding[k] + s.border }
+        // what is absolute inside turns with it
+        s.anchor = s.anchor || s.plane.turned
         out.push(s)
     }
     out

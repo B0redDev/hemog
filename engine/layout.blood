@@ -225,7 +225,10 @@ priv fn float(doc: view Doc, styles: view Vec<Style>, images: view Vec<Size>, fo
     let s = styles[i]
     let up = doc.nodes[i].parent
     while up > 0 && !styles[up].anchor { up = doc.nodes[up].parent }
-    let (ax, ay, aw, ah) = (p.spots[up].x, p.spots[up].y, p.spots[up].w, p.spots[up].h)
+    // inside its border
+    let edge = styles[up].border
+    let (ax, ay) = (p.spots[up].x + edge, p.spots[up].y + edge)
+    let (aw, ah) = (std.f64.max(0.0, p.spots[up].w - edge * 2.0), std.f64.max(0.0, p.spots[up].h - edge * 2.0))
     let (roomy, tall) = (std.f64.max(0.0, aw - across(s.margin)), std.f64.max(0.0, ah - along(s.margin)))
     let (least, most) = p.widths[i]
     let set: Option<f64> = match s.height {

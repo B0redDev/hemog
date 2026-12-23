@@ -67,8 +67,8 @@ def test_draws_the_title_the_photos_and_the_data(photo):
 
 
 def test_a_template_that_cannot_be_drawn_says_why():
-    with pytest.raises(RenderError, match="box-shadow"):
-        render("<style>h1 { box-shadow: 0 0 4px black }</style><h1>x</h1>")
+    with pytest.raises(RenderError, match="filter"):
+        render("<style>h1 { filter: blur(4px) }</style><h1>x</h1>")
     with pytest.raises(RenderError, match="span"):
         render("<span>x</span>")
     with pytest.raises(ValueError, match="template"):
