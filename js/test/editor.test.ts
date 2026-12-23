@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { RenderError } from "hemog";
 import { engine } from "../core.js";
-import { CARD, PIECES, add, canMove, describe, duplicate, frameOf, growth, linesOf, locate, marked, move, nudge, parse, placeAt, remove, resize, set, unset, valueOf } from "../preview/model.js";
-import { dropAt, snap, snapEdge } from "../preview/snap.js";
+import { CARD, PIECES, add, canMove, describe, duplicate, fit, frameOf, isFree, lift, linesOf, locate, marked, move, nudge, parse, placeAt, remove, resize, set, settle, unset, valueOf, within } from "../editor/model.ts";
+import { snap, snapEdge } from "../editor/snap.ts";
 
 const wasm = WebAssembly.compile(readFileSync(new URL("../dist/hemog.wasm", import.meta.url)));
 const { boxes, render } = engine(() => wasm);
@@ -124,15 +124,69 @@ test("a free element goes where it is put, and holds on to the nearest sides", a
         const after = await drawnAt(moved, moved.nodes[2]);
         assert.deepEqual({ ...after.box, mark: "" }, { ...box, x: frame.x + x, y: frame.y + y, mark: "" }, `${style} | ${outer} | ${x},${y}\n${moved.text}`);
         const both = /inset|right: 700/.test(style);
-        if (!both) assert.equal(growth(moved, moved.nodes[2]).x, x > frame.width - x - box.width ? -1 : 1);
         // a nudge changes numbers, not sides
         const nudged = parse(nudge(moved, moved.nodes[2], { x: 1, y: -10 }, after.box, frame));
         const now = (await drawnAt(nudged, nudged.nodes[2])).box;
         assert.deepEqual([now.x, now.y], [after.box.x + 1, after.box.y - 10]);
-        assert.deepEqual(growth(nudged, nudged.nodes[2]), growth(moved, moved.nodes[2]));
       }
     }
   }
+});
+
+/** Where each element that is drawn once is. */
+async function drawn(model, options = content) {
+  const all = await boxes(marked(model), options);
+  const out = new Map([[model.nodes[0], CARD]]);
+  for (const [i, node] of model.nodes.entries()) {
+    const found = all.filter(({ mark }) => +mark === i);
+    if (found.length === 1) out.set(node, found[0]);
+  }
+  return out;
+}
+
+test("an element taken out of the order goes where it is dragged, and nothing else moves", async () => {
+  const rows = '<style>.a { display: flex; gap: 12px; padding: 20px; align-items: center; justify-content: space-between } .b { display: flex; justify-content: flex-end } img { width: 90px } p { margin: 3px 5px }</style><div class="a"><p>One</p><img src="{{cover}}"><p>Three</p></div><div class="b"><p>Four</p><h1>Five</h1></div><div><div><p>Alone</p></div></div>';
+  let count = 0;
+  for (const text of [...shipped, rows]) {
+    const model = parse(text);
+    const before = await drawn(model);
+    for (const [index, node] of model.nodes.entries()) {
+      if (!before.has(node) || ["body", "hemog-wall"].includes(node.tag)) continue;
+      const at = before.get(node);
+      const lifted = parse(lift(model, node, before));
+      const still = await drawn(lifted);
+      const to = { ...at, x: at.x + 37, y: at.y - 21 };
+      const moved = parse(placeAt(lifted, lifted.nodes[index], to, still.get(frameOf(lifted, lifted.nodes[index]))));
+      const after = await drawn(moved);
+      const { label } = describe(node);
+      for (const [i, other] of model.nodes.entries()) {
+        if (!before.has(other)) continue;
+        const [was, stays, is] = [before.get(other), still.get(lifted.nodes[i]), after.get(moved.nodes[i])];
+        const along = within(other, node) ? [37, -21] : [0, 0];
+        for (const side of ["x", "y", "width", "height"]) {
+          const by = { x: along[0], y: along[1] }[side] ?? 0;
+          assert.ok(Math.abs(stays[side] - was[side]) <= 1, `${label} lifted: ${side} of ${describe(other).label} ${was[side]} -> ${stays[side]}\n${lifted.text}`);
+          assert.ok(Math.abs(is[side] - was[side] - by) <= 1, `${label} moved: ${side} of ${describe(other).label} ${was[side]} -> ${is[side]}\n${moved.text}`);
+        }
+      }
+      if (isFree(model, node)) continue;
+      const back = parse(settle(lifted, lifted.nodes[index], still));
+      const again = await drawn(back);
+      for (const [i, other] of model.nodes.entries()) if (before.has(other)) assert.ok(["x", "y", "width", "height"].every((side) => Math.abs(again.get(back.nodes[i])[side] - before.get(other)[side]) <= 1), `${label} back: ${describe(other).label}\n${back.text}`);
+      count++;
+    }
+  }
+  assert.ok(count > 25);
+});
+
+test("a free element can be pulled from any side", async () => {
+  const model = parse('<style>.a { position: absolute; right: 100px; bottom: 90px; width: 200px; height: 100px }</style><div class="a"></div>');
+  const all = await drawn(model);
+  const to = { x: 700, y: 300, width: 333, height: 77 };
+  const now = parse(fit(model, model.nodes[1], to, CARD, ["width", "height"]));
+  const { x, y, width, height } = (await drawn(now)).get(now.nodes[1]);
+  assert.deepEqual({ x, y, width, height }, to);
+  assert.equal(all.size, 2);
 });
 
 test("a long title put at the bottom stays on the card", async () => {
@@ -151,7 +205,6 @@ test("an element takes the size it is given", async () => {
     const sized = parse(resize(model, model.nodes[1], box, frame, { width: 240, height: 120 }));
     const after = (await drawnAt(sized, sized.nodes[1])).box;
     assert.deepEqual([after.width, after.height], [240, 120], sized.text);
-    if (growth(model, model.nodes[1]).x > 0) assert.equal(after.x, box.x);
   }
 });
 
@@ -205,33 +258,6 @@ test("a box is pulled to what is near it, or to the grid", () => {
   assert.deepEqual(snap({ ...box, x: 948, y: 101 }, [other], 8), { box: { ...box, x: 944, y: 100 }, guides: { x: 1144, y: 200 } });
   assert.deepEqual(snap({ ...box, x: 702, y: 431 }, [], 8), { box: { ...box, x: 704, y: 432 }, guides: { x: undefined, y: undefined } });
   assert.equal(snapEdge("x", 392, [other], 8).at, 390);
-});
-
-test("a drop on the card lands where its line is, and nowhere when nothing would change", async () => {
-  const model = parse('<style>.a { display: flex; flex-direction: column; padding: 50px; gap: 20px } .b { display: flex; gap: 10px } .b p { width: 100px } .shade { position: absolute; inset: 0 }</style><div class="a"><h1>Title</h1><p>One</p><div class="b"><p>Two</p><p>Three</p></div></div><div class="shade"></div>');
-  const [, a, h1, one, b, two, three] = model.nodes;
-  const boxes_ = new Map((await boxes(marked(model), content)).map((box) => [model.nodes[box.mark], box]));
-  boxes_.set(model.nodes[0], CARD);
-  const at = (node, x, y) => {
-    const drop = dropAt(model, node, { x, y }, boxes_);
-    return drop && [drop.target, drop.where];
-  };
-  const middle = (node) => [boxes_.get(node).x + boxes_.get(node).width / 2, boxes_.get(node).y + boxes_.get(node).height / 2];
-  assert.equal(at(h1, ...middle(h1)), undefined);
-  assert.equal(at(two, ...middle(two)), undefined);
-  assert.deepEqual(at(one, 60, 52), [h1, "before"]);
-  assert.deepEqual(at(h1, 60, middle(one)[1] + 8), [b, "before"]);
-  assert.deepEqual(at(h1, middle(two)[0] + 5, middle(two)[1]), [three, "before"]);
-  assert.deepEqual(at(two, middle(three)[0] + 5, middle(three)[1]), [three, "after"]);
-  assert.deepEqual(at(two, 600, 500), [a, "after"]);
-  assert.equal(at(two, 1300, 500), undefined);
-  // a box doesn't fall into the one it is meant to go past
-  assert.deepEqual(at(b, 60, 55), [h1, "before"]);
-  const pair = parse('<style>div { height: 100px }</style><div class="up"></div><div class="down"><p>One</p></div>');
-  const seen = new Map((await boxes(marked(pair), content)).map((box) => [pair.nodes[box.mark], box]));
-  seen.set(pair.nodes[0], CARD);
-  const past = dropAt(pair, pair.nodes[1], { x: 50, y: 170 }, seen);
-  assert.deepEqual([past.target, past.where], [pair.nodes[2], "after"]);
 });
 
 test("an element leads to its lines", () => {

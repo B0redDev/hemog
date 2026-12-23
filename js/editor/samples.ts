@@ -1,6 +1,6 @@
 // What the cards in the editor show: made up, and drawn here, so that nothing has to be downloaded.
 
-const SAMPLES = [
+const SAMPLES: [string, number][] = [
   ["Night train to Lisbon", 9.1], ["A week in the Dolomites", 8.7], ["Bread without kneading", 8.2], ["The last record shop", 7.9],
   ["Rowing at dawn", 8.5], ["Tokyo after the rain", 9.4], ["Gardens on a balcony", 7.6], ["Old maps, new roads", 8.0],
   ["Sourdough, day nine", 7.2], ["Lighthouses of Brittany", 8.9], ["The quiet side of Rome", 8.4], ["Film cameras still work", 7.8],
@@ -14,15 +14,15 @@ export const DATA = {
 export const LOGO = new TextEncoder().encode(
   '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="64" height="64" fill="#dc1f3a"/><path d="M10 48 26 20l10 15 6-8 12 21z" fill="#0a0a0a"/><rect x="80" y="14" width="120" height="16" fill="#ece9e4"/><rect x="80" y="40" width="80" height="10" fill="#ece9e4"/></svg>',
 );
-async function jpegOf(canvas) {
+async function jpegOf(canvas: OffscreenCanvas) {
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
   return new Uint8Array(await blob.arrayBuffer());
 }
 
 /** A sample photo: sky, sun and hills, whose colors and shapes follow `seed`. */
-function scene(width, height, seed = 0) {
+function scene(width: number, height: number, seed = 0) {
   const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d")!;
   const hue = (210 + seed * 67) % 360;
   const sky = context.createLinearGradient(0, 0, 0, height * 0.75);
   sky.addColorStop(0, `hsl(${hue} 43% 43%)`);
@@ -50,7 +50,7 @@ function scene(width, height, seed = 0) {
 /** A sample avatar: head and shoulders. */
 function portrait() {
   const canvas = new OffscreenCanvas(128, 128);
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d")!;
   context.fillStyle = "#4a6d8c";
   context.fillRect(0, 0, 128, 128);
   context.fillStyle = "#f2d3b8";

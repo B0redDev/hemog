@@ -6,101 +6,13 @@
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="editor.css">
 
-<header>
-  <h1><img src="logo.png" alt="hemog" width="96" height="32"><span class="hidden"> template editor</span></h1>
-  <p id="file"><span id="name">Your card</span> <span id="saved" class="hint" role="status"></span></p>
-  <div class="row">
-    <button type="button" id="start">Start from…</button>
-    <button type="button" id="undo" disabled>Undo</button>
-    <button type="button" id="redo" disabled>Redo</button>
-    <button type="button" id="copy">Copy</button>
-    <button type="button" id="save" class="main">Download</button>
-  </div>
-</header>
-
-<p id="conflict" role="alert" hidden>
-  <span>The file changed on disk, and here too.</span>
-  <button type="button" id="take">Load the file</button>
-  <button type="button" id="keep">Keep mine</button>
-</p>
-
-<main>
-  <section id="stage" aria-label="Card">
-    <div id="fit">
-      <div id="frame"><img id="card" alt="The card drawn from the template"><div id="over" aria-hidden="true"></div></div>
-      <div id="notes">
-        <p id="error" role="status"></p>
-        <p id="fix" hidden><button type="button" id="goto"></button> <button type="button" id="mend" hidden></button></p>
-        <p id="empty" class="hint" hidden></p>
-        <p id="hint" class="hint"><span id="time">Loading the engine…</span></p>
-      </div>
-    </div>
-    <div id="cases" role="group" aria-label="Does it hold up?"></div>
-  </section>
-
-  <nav id="layers" aria-label="Elements">
-    <h2>Elements</h2>
-    <ul id="tree"></ul>
-    <p id="order" class="hint">Drag to change the order. Later ones are drawn over earlier ones.</p>
-    <label class="hidden" for="add">Add an element</label>
-    <select id="add"><option value="">+ Add…</option></select>
-  </nav>
-
-  <aside id="panel" aria-label="Controls">
-    <div class="seg" role="group" aria-label="What to change">
-      <button type="button" data-tab="design" aria-pressed="true">Design</button>
-      <button type="button" data-tab="content" aria-pressed="false">Try with…</button>
-    </div>
-    <div id="design"></div>
-    <div id="content" hidden>
-      <p class="hint">What the card shows here. It isn't part of the template.</p>
-      <label class="field">Title <textarea id="title" rows="2" autocomplete="off">How we made our share images twice as fast</textarea></label>
-      <fieldset>
-        <legend>First photo</legend>
-        <div class="row">
-          <label><input type="radio" name="photo" value="wide" checked> Wide</label>
-          <label><input type="radio" name="photo" value="tall"> Tall</label>
-          <label><input type="radio" name="photo" value="own" disabled> Yours</label>
-        </div>
-        <label class="field">Your photo <input id="own-photo" type="file" accept="image/*"></label>
-      </fieldset>
-      <fieldset>
-        <legend>Your brand</legend>
-        <div class="row">
-          <label><input type="color" id="background" value="#0a0a0a"> Background</label>
-          <label><input type="color" id="text" value="#ece9e4"> Text</label>
-          <label><input type="color" id="accent" value="#dc1f3a"> Accent</label>
-        </div>
-        <label class="field">Logo <input id="own-logo" type="file" accept="image/*"></label>
-        <label class="field">Bold font (.ttf) <input id="own-font" type="file" accept=".ttf,font/ttf"></label>
-      </fieldset>
-      <p class="hint">Your files stay in this browser: nothing is uploaded.</p>
-    </div>
-  </aside>
-
-  <section id="code" aria-label="Code">
-    <div id="bar"><button type="button" id="toggle" aria-expanded="false" aria-controls="sheet">Code</button> <span id="brief" class="hint"></span> <button type="button" id="help">What can I write?</button></div>
-    <div id="sheet" hidden>
-      <div id="text-wrap">
-        <pre id="paint" aria-hidden="true"></pre>
-        <textarea id="template" aria-label="Template, in HTML and CSS" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="tab-hint"></textarea>
-      </div>
-    </div>
-    <p id="tab-hint" class="hidden">Tab inserts two spaces. To leave the field, press Escape, then Tab.</p>
-  </section>
-</main>
-
-<dialog id="starts" aria-labelledby="starts-title">
-  <div class="top"><h2 id="starts-title">Start from</h2><form method="dialog"><button>Close</button></form></div>
-  <p class="hint">Each one replaces what is there now. Undo brings it back.</p>
-  <div id="gallery"></div>
-</dialog>
+<div id="app"></div>
 
 <dialog id="guide" aria-labelledby="guide-title">
   <div class="top"><h2 id="guide-title">What a template can use</h2><form method="dialog"><button>Close</button></form></div>
   <ul>
-    <li>Mouse: drag what is chosen to move it, its squares to resize it, and the rows of the list to change the order or put an element into another. <kbd>Alt</kbd> doesn't snap, <kbd>Shift</kbd> keeps the proportions, <kbd>Esc</kbd> gives up.</li>
-    <li>Keys, on the card or the list: arrows move what is placed anywhere by a pixel, with <kbd>Shift</kbd> by ten; <kbd>Alt</kbd> and the arrows change the order; <kbd>Ctrl D</kbd> duplicates, <kbd>Delete</kbd> removes, <kbd>Ctrl Z</kbd> takes back.</li>
+    <li>Mouse: drag anything on the card to move it, and its squares to resize it: the rest stays where it is. Drag the rows of the list to change what is over what, or to put an element into another. <kbd>Alt</kbd> doesn't snap, <kbd>Shift</kbd> keeps the proportions, <kbd>Esc</kbd> gives up.</li>
+    <li>Keys, on the card or the list: arrows move by a pixel, with <kbd>Shift</kbd> by ten; <kbd>Alt</kbd> and the arrows change the order; <kbd>Ctrl D</kbd> duplicates, <kbd>Delete</kbd> removes, <kbd>Ctrl Z</kbd> takes back. <b>In order</b> puts what was moved back in line with the others.</li>
     <li>Placeholders: <code>{{name}}</code>, paths such as <code>{{items.0.photo}}</code>, and <code>{{.}}</code> for the current element of a list. A missing name is empty. <code>{{! a comment}}</code>. None inside <code>&lt;style&gt;</code>.</li>
     <li>Sections: <code>{{#name}}…{{/name}}</code> is drawn once per element of a list, whose names come first, and once for any other value that isn't missing, false, null, "" or an empty list. <code>{{^name}}…{{/name}}</code> is drawn only when that would draw nothing.</li>
     <li>Names: <code>title</code>; <code>items</code> (<code>title</code>, <code>badge</code>, <code>photo</code>); <code>cover</code>, the first readable photo; <code>logo</code> and <code>backdrop</code>, empty when the brand has none; and every key of <code>data</code>, which wins over those. This page's data: <code>site</code>, <code>date</code>, <code>category</code>, <code>excerpt</code>, <code>author</code>, <code>avatar</code>.</li>
@@ -118,5 +30,5 @@
   </ul>
 </dialog>
 
-<script type="module" src="editor.js"></script>
+<script type="module" src="../dist/editor.js"></script>
 </html>

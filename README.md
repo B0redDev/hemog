@@ -42,7 +42,7 @@ npx hemog preview card.html
 
 ![The editor: the elements of the card on the left, the card in the middle with its title chosen, its controls on the right, and below the same card with a short title, a very long one, without a photo and with only a title](https://raw.githubusercontent.com/B0redDev/hemog/main/docs/editor.webp)
 
-Click anything on the card to change it, and drag it to move it: it snaps to the margins, to the middle and to what is beside it, and holds on to the nearest corner, so that a longer title grows away from the edge instead of over it. The squares resize, and the list on the left changes the order. Below the card, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
+Drag anything on the card to move it, and its squares to resize it: the rest stays where it is. It snaps to the margins, to the middle and to what is beside it, and holds on to the nearest corner, so that a longer title grows away from the edge instead of over it. The list on the left changes what is over what. Below the card, the same design with a very long title, without a photo and with nothing but a title shows whether it holds up. Every change is written in the code, which stays clean enough to edit by hand, there or in your own editor.
 
 | `cover.html` | `article.html` |
 |---|---|
@@ -308,6 +308,7 @@ cd engine && BLOOD_CPU=generic blood test   # generic works around a linker bug 
 
 ```sh
 cd js && npm run build && npm test   # also needs uv, which brings the WebAssembly linker
+npm run build:editor && npm run check   # in js/, the editor alone: TypeScript and Preact, in js/editor
 ```
 
 ```sh

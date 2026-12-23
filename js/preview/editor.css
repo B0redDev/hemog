@@ -62,19 +62,29 @@ header .row { gap: 0.5rem; margin-left: auto; }
 #card { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; }
 #card:not([src]) { visibility: hidden; }
 .stale #card, .stale #cases img { opacity: 0.4; }
-#over { position: absolute; inset: 0; overflow: hidden; cursor: pointer; }
-#over { user-select: none; }
-#over i { position: absolute; border: 2px solid var(--red); pointer-events: none; }
-#over i.near { border-style: dashed; border-width: 1px; }
+#over { position: absolute; inset: 0; overflow: hidden; cursor: default; }
+#app { display: contents; }
+#over { user-select: none; outline: none; }
+/* with a white edge, or it would be lost on a red card */
+#over i { position: absolute; border: 2px solid var(--red); box-shadow: 0 0 0 1px #fff; pointer-events: none; }
+#over i.near { border-width: 1px; }
 #over i.chosen { cursor: move; pointer-events: auto; touch-action: none; }
-#over i.ghost { border-style: dashed; background: #dc1f3a33; }
-#over i:is(.guide, .drop) { border: 0; background: var(--red); }
-#over i.guide { opacity: 0.7; }
+#over i.guide { border: 0; background: var(--red); }
 #over b { position: absolute; width: 10px; height: 10px; border: 1px solid #fff; background: var(--red); touch-action: none; }
+/* easier to catch from outside; inside, there is the element to drag */
 #over b::after { content: ""; position: absolute; inset: -6px; }
-#over b[data-grip="x"] { top: calc(50% - 5px); cursor: ew-resize; }
-#over b[data-grip="y"] { left: calc(50% - 5px); cursor: ns-resize; }
-#over b[data-grip="xy"] { cursor: nwse-resize; }
+#over b[data-grip*="n"]::after { bottom: 0; }
+#over b[data-grip*="s"]::after { top: 0; }
+#over b[data-grip*="w"]::after { right: 0; }
+#over b[data-grip*="e"]::after { left: 0; }
+#over b[data-grip*="n"] { top: -6px; }
+#over b[data-grip*="s"] { bottom: -6px; }
+#over b[data-grip*="w"] { left: -6px; }
+#over b[data-grip*="e"] { right: -6px; }
+#over b:is([data-grip="n"], [data-grip="s"]) { left: calc(50% - 5px); cursor: ns-resize; }
+#over b:is([data-grip="w"], [data-grip="e"]) { top: calc(50% - 5px); cursor: ew-resize; }
+#over b:is([data-grip="nw"], [data-grip="se"]) { cursor: nwse-resize; }
+#over b:is([data-grip="ne"], [data-grip="sw"]) { cursor: nesw-resize; }
 #notes { padding-top: 0.5rem; background: var(--page); box-shadow: 0 0 0 4px var(--page); }
 #error { color: var(--error); overflow-wrap: anywhere; }
 #fix { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0; }
@@ -100,7 +110,7 @@ header .row { gap: 0.5rem; margin-left: auto; }
 #tree span { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 0.6875rem; line-height: 1.8; }
 #tree button[aria-pressed="true"] { background: var(--red); font-weight: 700; }
 #tree button:is([aria-pressed="true"], :hover) span { color: #fff; }
-kbd { font: inherit; color: #fff; }
+kbd, #guide b { font: inherit; color: #fff; }
 #order { margin-bottom: 0.75rem; font-size: 0.6875rem; }
 #add { width: 100%; }
 

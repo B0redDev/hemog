@@ -17,9 +17,11 @@
   "engines": { "node": ">=20" },
   "peerDependencies": { "emdash": ">=1.0.0" },
   "peerDependenciesMeta": { "emdash": { "optional": true } },
-  "devDependencies": { "emdash": "^1.8.0" },
+  "devDependencies": { "emdash": "^1.8.0", "preact": "^11.3.0", "rolldown": "^1.5.1", "typescript": "^7.1.2" },
   "scripts": {
     "build": "node build.mjs",
+    "build:editor": "node build.mjs --editor",
+    "check": "tsc -p editor",
     "prepack": "node build.mjs",
     "test": "node --test"
   }
