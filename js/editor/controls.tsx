@@ -11,7 +11,8 @@ const now = (name: string) => valueOf(state.model, chosenNode(), name);
 const Section = ({ title, children }: { title: string; children: ComponentChildren }) => (
   <fieldset>
     <legend>{title}</legend>
-    {children}
+    {/* Chrome rebuilds a fieldset that gets another child, and a slider being dragged is let go */}
+    <div class="rows">{children}</div>
   </fieldset>
 );
 

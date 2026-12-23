@@ -128,7 +128,7 @@ kbd, #guide b { font: inherit; color: #fff; }
 #design .acts { display: flex; gap: 0.25rem; }
 #design .acts button { padding: 0.25rem 0.5rem; }
 #design .what h2 { font: 1.375rem/1.2 Poster, Impact, sans-serif; letter-spacing: 0; overflow-wrap: anywhere; }
-fieldset { display: flex; flex-direction: column; gap: 0.875rem; min-width: 0; }
+fieldset, .rows { display: flex; flex-direction: column; gap: 0.875rem; min-width: 0; }
 legend { margin-bottom: 0.875rem; padding-bottom: 2px; border-bottom: 2px solid var(--red); }
 .field { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; color: var(--muted); }
 .field > input, .field > .pair { width: 100%; }
