@@ -42,7 +42,8 @@ Ask it for a card made with hemog that looks like your site. There is nothing to
 | [Django](#django) | `pip install hemog` | A setting, a URL and a template tag |
 | [Python](#python) | `pip install hemog` | A function call |
 | [JavaScript](#javascript) | `npm install hemog` | A function call |
-| [Next.js, Nuxt, SvelteKit](#nextjs-nuxt-and-sveltekit) | `npm install hemog` | One route |
+| [Next.js, Nuxt, SvelteKit](#nextjs-nuxt-sveltekit-and-tanstack-start) | `npm install hemog` | One route |
+| [TanStack Start](#nextjs-nuxt-sveltekit-and-tanstack-start) | `npm install hemog` | One script, or one route |
 | [PHP](#php) | `composer require b0reddev/hemog`<br>`vendor/bin/hemog-install` | A function call |
 
 Python (3.10+) and PHP (8.1+) run the native engine, for [Linux and macOS](#limits). The npm package runs WebAssembly in Node 20+ and Cloudflare Workers, and the WordPress plugin runs it in your browser.
@@ -255,9 +256,9 @@ await writeFile("card.jpg", card.jpeg);
 
 The package has no dependencies and includes its types.
 
-## Next.js, Nuxt and SvelteKit
+## Next.js, Nuxt, SvelteKit and TanStack Start
 
-A route draws the card of each post while the site is built. All three take a design made in the editor, `card.html` with its `card.json`, in the project's folder, and `posts` is your own list. Tried with Next.js 16.5, Nuxt 4.2 and SvelteKit 3.7.
+The card of each post is drawn while the site is built. All four take a design made in the editor, `card.html` with its `card.json`, in the project's folder, and `posts` is your own list. Tried with Next.js 16.5, Nuxt 4.2, SvelteKit 3.7 and TanStack Start 1.170.
 
 **Next.js** finds the file by its name and writes the tags by itself. Set `metadataBase` in your layout.
 
@@ -346,6 +347,58 @@ export async function GET({ params }) {
 ```
 
 To draw on demand instead, the deployed server needs those files too: `card.html`, `card.json`, the fonts and the photos.
+
+```js
+// cards.js
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { render } from "hemog";
+import { load } from "hemog/node";
+import { posts } from "./src/posts.js";
+
+const { template, brand } = load("card.html");
+await mkdir("public/og", { recursive: true });
+for (const post of posts) {
+  const { jpeg } = await render(template, {
+    brand,
+    title: post.title,
+    items: [{ photo: await readFile(`public${post.cover}`) }],
+    data: { author: post.author },
+  });
+  await writeFile(`public/og/${post.slug}.jpg`, jpeg);
+}
+```
+
+A route that isn't prerendered works, and draws on demand:
+
+```ts
+// src/routes/og/$file.ts
+import { readFile } from "node:fs/promises";
+import { createFileRoute } from "@tanstack/react-router";
+import { render } from "hemog";
+import { load } from "hemog/node";
+import { posts } from "../../posts.js";
+
+export const Route = createFileRoute("/og/$file")({
+  server: {
+    handlers: {
+      GET: async ({ params }) => {
+        const post = posts.find(({ slug }) => `${slug}.jpg` === params.file);
+        if (!post) return new Response(null, { status: 404 });
+        const { template, brand } = load("card.html");
+        const { jpeg } = await render(template, {
+          brand,
+          title: post.title,
+          items: [{ photo: await readFile(`public${post.cover}`) }],
+          data: { author: post.author },
+        });
+        return new Response(jpeg, { headers: { "Content-Type": "image/jpeg" } });
+      },
+    },
+  },
+});
+```
+
+To draw on demand, in any of the four, the deployed server needs those files too: `card.html`, `card.json`, the fonts and the photos.
 
 ## PHP
 
