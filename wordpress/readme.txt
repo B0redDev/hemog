@@ -4,7 +4,7 @@ Tags: open graph, og image, social media, featured image, seo
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.1
+Stable tag: 0.8.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -48,6 +48,9 @@ The font of the plugin has Latin and Cyrillic letters. Import a design with a fo
 Open the admin with an administrator or editor account and wait a few seconds. If you use a page cache, empty it once after installing the plugin.
 
 == Changelog ==
+
+= 0.8.2 =
+* Fixed: an SVG logo with another `<svg>` inside, or with some gradients, could come out wrong. Cards already drawn stay as they are.
 
 = 0.8.1 =
 * The same plugin as 0.8.0. In the editor that `npx hemog preview` opens, sliders follow the mouse again.
