@@ -485,7 +485,7 @@ hemog's times include starting its process. Takumi lays out far more HTML and CS
 - Photos over 32 megapixels are left out.
 - Fonts need TrueType outlines, not PostScript ones (`.otf`). Of a variable font only the weight changes. No ligatures, emoji or right-to-left text; characters that neither your font nor the bundled Geist has are skipped, with a warning.
 - SVG logos can't use `<text>`, masks, clip paths or radial gradients.
-- The native engine, for Python and PHP, runs on Linux with glibc 2.34 or later, so not Alpine, on x86-64 with AVX2 or on ARM, and on macOS 14 or later with Apple Silicon. On Windows, use the npm package.
+- The native engine, for Python and PHP, runs on Linux with glibc 2.34 or later, so not Alpine, on x86-64 with AVX2 or on ARM, and on macOS 14.4 or later with Apple Silicon. On Windows, use the npm package.
 
 ## Development
 

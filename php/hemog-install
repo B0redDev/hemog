@@ -3,7 +3,7 @@
 
 /**
  * Downloads the engine this version was tested with: for Linux with glibc 2.34 or later, on x86-64 with AVX2 or on ARM,
- * and for macOS 14 or later on Apple Silicon.
+ * and for macOS 14.4 or later on Apple Silicon.
  */
 
 const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.8.1/';
