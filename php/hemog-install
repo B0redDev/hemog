@@ -6,11 +6,11 @@
  * and for macOS 14.4 or later on Apple Silicon.
  */
 
-const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.8.1/';
+const URL = 'https://github.com/B0redDev/hemog/releases/download/v0.8.2/';
 const ENGINES = [
-    'Linux x86_64' => ['hemog-linux-x86_64', '0f3a1310fbeb4452c79a78d31459c3fa0280bf84e52ca383fda6137dceebdbe3'],
-    'Linux aarch64' => ['hemog-linux-aarch64', '2508994601e4daac63bc9e7ac73df21def2db69b6cf35ad621d8025102af2e0f'],
-    'Darwin arm64' => ['hemog-macos-arm64', '95735b4d60215983e643a4fb422e705cbaeafd78463d473cbca848abfbdeb3ba'],
+    'Linux x86_64' => ['hemog-linux-x86_64', '3a7e1334c2ef889892c20bfc6bff3e3fcd26c50a938d74b250f3720cca840dd0'],
+    'Linux aarch64' => ['hemog-linux-aarch64', '4e748170d882bc86dfbcd98f2371c008fdedfcbbcb6aec7025d8f36ab6ed819d'],
+    'Darwin arm64' => ['hemog-macos-arm64', 'f805bccd752567efd4fc43b6e9f60710e4fe7771e807aad316a00067d5b38049'],
 ];
 const TARGET = __DIR__ . '/bin/hemog';
 
