@@ -489,7 +489,7 @@ hemog's times include starting its process. Takumi lays out far more HTML and CS
 
 ## Development
 
-Building needs Blood 0.0.25 and Clang.
+Building needs Blood 0.0.28 and Clang.
 
 ```sh
 uv sync                              # compiles the engine
