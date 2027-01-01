@@ -4,5 +4,5 @@ Package {
     entry: "hemog.main"
     ffi: Ffi { symbols: ["hemog_render", "hemog_boxes"] }
     deps: [Dep { name: "image", source: .Blood }, Dep { name: "svg", source: .Blood }]
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
 }

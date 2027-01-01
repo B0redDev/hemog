@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  BLOOD: 0.0.28
+  BLOOD: 0.0.30
 
 jobs:
   engine:
